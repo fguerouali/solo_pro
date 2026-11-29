@@ -6002,7 +6002,7 @@ let allDailyPayments = [];
                     const product = productById.get(item.id);
                     if (!product) return;
                     totalCogs += getCachedProductCost(product, ingredientById) * item.quantity;
-                    if (product.type === 'Pizza' || product.type === 'Surgelé') totalPizzasSold += item.quantity;
+                    if (product.type === 'Pizza') totalPizzasSold += item.quantity;
                     if (product.type === 'Panuozzo') totalPanuozzoSold += item.quantity;
                     if (topBuckets[product.type]) {
                         if (!topBuckets[product.type][item.id]) {
