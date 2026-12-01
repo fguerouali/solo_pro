@@ -660,6 +660,56 @@
             font-size: 0.8rem;
             font-weight: 600;
         }
+        .kpi-info {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 15px;
+            height: 15px;
+            margin-left: 5px;
+            font-size: 10px;
+            font-weight: 700;
+            font-style: normal;
+            line-height: 1;
+            color: #9ca3af;
+            border: 1px solid #d1d5db;
+            border-radius: 9999px;
+            cursor: help;
+            vertical-align: middle;
+            text-transform: none;
+            letter-spacing: 0;
+        }
+        .kpi-info:hover, .kpi-info:focus { color: #374151; border-color: #6b7280; outline: none; }
+        .kpi-info::after {
+            content: attr(data-tip);
+            display: none;
+            position: absolute;
+            z-index: 60;
+            left: 50%;
+            bottom: calc(100% + 8px);
+            transform: translateX(-50%);
+            width: 240px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: #111827;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 400;
+            line-height: 1.4;
+            text-align: left;
+            text-transform: none;
+            letter-spacing: 0;
+            white-space: normal;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+            pointer-events: none;
+        }
+        .kpi-info:hover::after, .kpi-info:focus::after { display: block; }
+        @media (max-width: 640px) {
+            .kpi-info::after { width: 190px; }
+        }
+        .kpi-basis { font-size: 0.7rem; line-height: 1.2; }
+        .kpi-basis.is-estimate { color: #d97706; font-weight: 600; }
         .module-read-only .btn-primary,
         .module-read-only button[class*="delete-"],
         .module-read-only button[class*="edit-"],
@@ -889,6 +939,7 @@
                         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Ventes</h3>
                         <p id="kpi-total-sales" class="kpi-value text-gray-900 mt-1">0.00 Mad</p>
                         <p id="kpi-total-sales-rate" class="kpi-rate text-gray-500 mt-1">100 %</p>
+                        <p id="kpi-total-sales-ht" class="text-xs text-gray-400 mt-1">HT : 0,00 Mad</p>
                     </div>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center" title="Nombre de ventes avant 17h, heure de Casablanca">
                         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Vente Midi</h3>
@@ -954,25 +1005,40 @@
 
                     <h3 class="col-span-full text-xs font-semibold text-gray-400 uppercase tracking-widest mt-2">Rentabilité</h3>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
-                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Food Cost</h3>
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Food Cost théorique</h3>
                         <p id="kpi-food-cost" class="kpi-value text-orange-600 mt-1">0.00 Mad</p>
-                        <p id="kpi-food-cost-rate" class="kpi-rate text-orange-500 mt-1">0 %</p>
+                        <p id="kpi-food-cost-rate" class="kpi-rate text-orange-500 mt-1">N/A</p>
+                        <p class="text-xs text-gray-400 mt-1">Fiches techniques</p>
                     </div>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
-                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Marge Brute</h3>
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Food Cost réel</h3>
+                        <p id="kpi-food-cost-real" class="kpi-value text-orange-600 mt-1">N/A</p>
+                        <p id="kpi-food-cost-real-rate" class="kpi-rate text-orange-500 mt-1">N/A</p>
+                        <p id="kpi-food-cost-real-note" class="kpi-basis text-gray-400 mt-1">Inventaire requis</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Marge brute théorique</h3>
                         <p id="kpi-gross-margin" class="kpi-value text-green-600 mt-1">0.00 Mad</p>
-                        <p id="kpi-gross-margin-rate" class="kpi-rate text-green-500 mt-1">0 %</p>
+                        <p id="kpi-gross-margin-rate" class="kpi-rate text-green-500 mt-1">N/A</p>
+                        <p class="text-xs text-gray-400 mt-1">CA HT − food cost théorique</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Marge brute réelle</h3>
+                        <p id="kpi-gross-margin-real" class="kpi-value text-green-600 mt-1">N/A</p>
+                        <p id="kpi-gross-margin-real-rate" class="kpi-rate text-green-500 mt-1">N/A</p>
+                        <p id="kpi-gross-margin-real-note" class="kpi-basis text-gray-400 mt-1">Inventaire requis</p>
                     </div>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
                         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">EBITDA</h3>
                         <p id="kpi-ebitda" class="kpi-value text-blue-600 mt-1">0.00 Mad</p>
-                        <p id="kpi-ebitda-rate" class="kpi-rate text-blue-500 mt-1">0 %</p>
+                        <p id="kpi-ebitda-rate" class="kpi-rate text-blue-500 mt-1">N/A</p>
+                        <p id="kpi-ebitda-basis" class="kpi-basis text-gray-400 mt-1">Marge brute − charges</p>
                     </div>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
                         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Bénéfice Net</h3>
                         <p id="kpi-net-profit" class="kpi-value text-green-600 mt-1">0.00 Mad</p>
-                        <p id="kpi-net-profit-rate" class="kpi-rate text-green-500 mt-1">0 %</p>
-                        <p class="text-xs text-gray-400 mt-1">Marge nette</p>
+                        <p id="kpi-net-profit-rate" class="kpi-rate text-green-500 mt-1">N/A</p>
+                        <p id="kpi-net-profit-basis" class="kpi-basis text-gray-400 mt-1">Marge nette</p>
                     </div>
 
                     <h3 class="col-span-full text-xs font-semibold text-gray-400 uppercase tracking-widest mt-2">Coûts & Achats</h3>
@@ -1388,6 +1454,13 @@
                                 <option value="Marketing">Marketing</option>
                                 <option value="CNSS/IMPOT/TAXES">CNSS/IMPOT/TAXES</option>
                                 <option value="Autre charge">Autre charge</option>
+                                <optgroup label="Hors exploitation (résultat net)">
+                                    <option value="Amortissements">Amortissements</option>
+                                    <option value="Intérêts financiers">Intérêts financiers</option>
+                                    <option value="Impôts sur les résultats">Impôts sur les résultats</option>
+                                    <option value="Autres charges non courantes">Autres charges non courantes</option>
+                                    <option value="Autres produits">Autres produits (revenu)</option>
+                                </optgroup>
                             </select>
                         </div>
                         <div>
@@ -1438,6 +1511,13 @@
                         <option value="CNSS/IMPOT/TAXES">CNSS/IMPOT/TAXES</option>
                         <option value="Salaires">Salaires</option>
                         <option value="Autre charge">Autre charge</option>
+                                <optgroup label="Hors exploitation (résultat net)">
+                                    <option value="Amortissements">Amortissements</option>
+                                    <option value="Intérêts financiers">Intérêts financiers</option>
+                                    <option value="Impôts sur les résultats">Impôts sur les résultats</option>
+                                    <option value="Autres charges non courantes">Autres charges non courantes</option>
+                                    <option value="Autres produits">Autres produits (revenu)</option>
+                                </optgroup>
                     </select>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2184,6 +2264,13 @@
                         <option value="CNSS/IMPOT/TAXES">CNSS/IMPOT/TAXES</option>
                         <option value="Salaires">Salaires</option>
                         <option value="Autre charge">Autre charge</option>
+                                <optgroup label="Hors exploitation (résultat net)">
+                                    <option value="Amortissements">Amortissements</option>
+                                    <option value="Intérêts financiers">Intérêts financiers</option>
+                                    <option value="Impôts sur les résultats">Impôts sur les résultats</option>
+                                    <option value="Autres charges non courantes">Autres charges non courantes</option>
+                                    <option value="Autres produits">Autres produits (revenu)</option>
+                                </optgroup>
                     </select>
                 </div>
                 <div id="charge-tag-custom-name-container" class="hidden">
@@ -5441,8 +5528,24 @@ let allDailyPayments = [];
             'CNSS/IMPOT/TAXES',
             'CNSS/(RAS/LOYER)/IGR',
             'Autre charge',
-            'Salaires'
+            'Salaires',
+            'Amortissements',
+            'Intérêts financiers',
+            'Impôts sur les résultats',
+            'Autres charges non courantes',
+            'Autres produits'
         ];
+
+        // Lignes du résultat net : elles ne sont PAS des charges d'exploitation (donc hors EBITDA).
+        const NON_OPERATING_CHARGE = {
+            depreciation: 'Amortissements',
+            interest: 'Intérêts financiers',
+            incomeTax: 'Impôts sur les résultats',
+            otherCharge: 'Autres charges non courantes',
+            otherIncome: 'Autres produits'
+        };
+        const isNonOperatingCharge = (charge) => Object.values(NON_OPERATING_CHARGE).includes(charge?.category);
+        const isOtherIncomeCharge = (charge) => charge?.category === NON_OPERATING_CHARGE.otherIncome;
 
         const normalizeChargeCategory = (category) => {
             if (category === 'CNSS/(RAS/LOYER)/IGR') return 'CNSS/IMPOT/TAXES';
@@ -5798,7 +5901,7 @@ let allDailyPayments = [];
                             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                                 <div>
                                     <p class="font-semibold text-gray-800">${item.name}</p>
-                                    <p class="text-sm text-gray-500">${chargeShare.toFixed(1)} % des charges · ${salesShare.toFixed(1)} % du CA</p>
+                                    <p class="text-sm text-gray-500">${chargeShare.toFixed(1)} % des charges · ${totalSales > 0 ? `${salesShare.toFixed(1)} %` : 'N/A'} du CA HT</p>
                                 </div>
                                 <p class="text-base font-bold text-red-600">${formatKpiMoney(item.amount)}</p>
                             </div>
@@ -5811,6 +5914,217 @@ let allDailyPayments = [];
             }
 
             setOperatingChargesBreakdownVisible(showOperatingChargesBreakdown);
+        };
+
+        // ===== Logique financière du tableau de bord =====
+        // CA HT = ventes TTC / (1 + TVA du produit). Food cost théorique = recettes × quantités vendues.
+        // Food cost réel = stock initial + achats reçus − stock final (inventaires validés).
+        // Sans inventaire exploitable : estimation = food cost théorique + pertes (sans double comptage).
+        // Les achats reçus ne sont JAMAIS déduits en plus du food cost dans le résultat.
+        const REAL_FOOD_COST_TOLERANCE_DAYS = 3;
+        const REAL_FOOD_COST_MIN_COVERAGE = 0.8;
+
+        const addDaysToDateKey = (key, days) => {
+            const [year, month, day] = String(key).split('-').map(Number);
+            return localDateKey(new Date(year, (month || 1) - 1, (day || 1) + days));
+        };
+        const formatDateKeyFr = (key) => String(key || '').split('-').reverse().join('/');
+        const formatRatioOfSalesHt = (value, salesHt) => (salesHt > 0 && Number.isFinite(value)
+            ? `${((value / salesHt) * 100).toFixed(1)} %`
+            : 'N/A');
+
+        const orderAmountExVat = (order, productById) => {
+            const total = Number(order?.totalPrice) || 0;
+            let linesTtc = 0;
+            let linesHt = 0;
+            (order?.items || []).forEach((item) => {
+                const line = (Number(item.price) || 0) * (Number(item.quantity) || 0);
+                const product = productById.get(item.id);
+                linesTtc += line;
+                linesHt += line / (1 + productVatRate(product?.type));
+            });
+            if (linesTtc <= 0) return total / (1 + PRODUCT_VAT_RATE);
+            return total * (linesHt / linesTtc);
+        };
+
+        const isCompleteInventorySubmission = (submission) => {
+            if (!submission || !submission.date) return false;
+            const items = submission.items || [];
+            if (items.length === 0) return false;
+            return submission.status === 'validated' || items.every((item) => item.validated);
+        };
+
+        const inventoryStockValue = (submission, ingredientById) => {
+            let value = 0;
+            let counted = 0;
+            (submission.items || []).forEach((item) => {
+                const ingredient = ingredientById.get(item.id);
+                const quantity = Number(item.countedQuantity);
+                if (!ingredient || !Number.isFinite(quantity)) return;
+                counted += 1;
+                value += quantity * (Number(ingredient.cost) || 0);
+            });
+            return { value, coverage: allIngredients.length ? counted / allIngredients.length : 0 };
+        };
+
+        const computeRealFoodCost = (startDate, endDate, ingredientById) => {
+            if (!startDate || !endDate) {
+                return { available: false, reason: 'Choisis une période pour calculer le food cost réel.' };
+            }
+            const startKey = localDateKey(startDate);
+            const todayKey = getTodayDateKey();
+            const requestedEndKey = localDateKey(endDate);
+            const endKey = requestedEndKey > todayKey ? todayKey : requestedEndKey;
+            const complete = allInventorySubmissions.filter(isCompleteInventorySubmission);
+            if (complete.length < 2) {
+                return { available: false, reason: 'Il faut au moins deux inventaires validés (début et fin de période).' };
+            }
+            const byDateDesc = (a, b) => String(b.date).localeCompare(String(a.date));
+            const openingFrom = addDaysToDateKey(startKey, -REAL_FOOD_COST_TOLERANCE_DAYS);
+            const opening = complete
+                .filter((s) => s.date >= openingFrom && s.date <= startKey)
+                .sort(byDateDesc)[0];
+            if (!opening) {
+                return { available: false, reason: `Aucun inventaire validé du ${formatDateKeyFr(openingFrom)} au ${formatDateKeyFr(startKey)} (stock initial).` };
+            }
+            const closingFrom = addDaysToDateKey(endKey, -REAL_FOOD_COST_TOLERANCE_DAYS);
+            const closing = complete
+                .filter((s) => s.date >= closingFrom && s.date <= endKey && s.date > opening.date)
+                .sort(byDateDesc)[0];
+            if (!closing) {
+                return { available: false, reason: `Aucun inventaire validé du ${formatDateKeyFr(closingFrom)} au ${formatDateKeyFr(endKey)} (stock final).` };
+            }
+            const openingStock = inventoryStockValue(opening, ingredientById);
+            const closingStock = inventoryStockValue(closing, ingredientById);
+            const minCoverage = Math.min(openingStock.coverage, closingStock.coverage);
+            if (minCoverage < REAL_FOOD_COST_MIN_COVERAGE) {
+                return { available: false, reason: `Inventaires incomplets (${Math.round(minCoverage * 100)} % des ingrédients comptés, 80 % minimum).` };
+            }
+            let purchases = 0;
+            allPurchaseOrders.forEach((purchaseOrder) => {
+                if (purchaseOrder.status !== 'received' || purchaseOrder.isCharge === true) return;
+                const key = localDateKey(purchaseOrder.receivedAt);
+                if (key > opening.date && key <= closing.date) purchases += Number(purchaseOrder.totalCost) || 0;
+            });
+            const value = openingStock.value + purchases - closingStock.value;
+            if (value < 0) {
+                return { available: false, reason: 'Résultat incohérent (stock final supérieur au stock initial + achats) : vérifie les inventaires.' };
+            }
+            return {
+                available: true,
+                value,
+                openingValue: openingStock.value,
+                closingValue: closingStock.value,
+                purchases,
+                openingDate: opening.date,
+                closingDate: closing.date
+            };
+        };
+
+        const computeProfitability = ({ orders, charges, totalCogs, lossesValue, startDate, endDate }) => {
+            const productById = getProductByIdMap();
+            const ingredientById = getIngredientByIdMap();
+            let salesTtc = 0;
+            let salesHt = 0;
+            (orders || []).forEach((order) => {
+                salesTtc += Number(order.totalPrice) || 0;
+                salesHt += orderAmountExVat(order, productById);
+            });
+
+            const lines = { operating: 0, payroll: 0, depreciation: 0, interest: 0, incomeTax: 0, otherCharge: 0, otherIncome: 0 };
+            (charges || []).forEach((charge) => {
+                const amount = Number(charge.amount) || 0;
+                switch (charge.category) {
+                    case NON_OPERATING_CHARGE.depreciation: lines.depreciation += amount; break;
+                    case NON_OPERATING_CHARGE.interest: lines.interest += amount; break;
+                    case NON_OPERATING_CHARGE.incomeTax: lines.incomeTax += amount; break;
+                    case NON_OPERATING_CHARGE.otherCharge: lines.otherCharge += amount; break;
+                    case NON_OPERATING_CHARGE.otherIncome: lines.otherIncome += amount; break;
+                    default:
+                        lines.operating += amount;
+                        if (charge.type === 'salary') lines.payroll += amount;
+                }
+            });
+
+            const realFoodCost = computeRealFoodCost(startDate, endDate, ingredientById);
+            const foodCostTheoretical = Number(totalCogs) || 0;
+            const grossMarginTheoretical = salesHt - foodCostTheoretical;
+            const grossMarginReal = realFoodCost.available ? salesHt - realFoodCost.value : null;
+
+            // Base retenue pour EBITDA / résultat : réel si inventaire, sinon théorique + pertes (estimation).
+            const isEstimate = !realFoodCost.available;
+            const foodCostRetained = isEstimate
+                ? foodCostTheoretical + (Number(lossesValue) || 0)
+                : realFoodCost.value;
+            const grossMarginRetained = salesHt - foodCostRetained;
+            const ebitda = grossMarginRetained - lines.operating;
+            const netProfit = ebitda - lines.depreciation - lines.interest - lines.incomeTax - lines.otherCharge + lines.otherIncome;
+
+            return {
+                salesTtc,
+                salesHt,
+                lines,
+                realFoodCost,
+                foodCostTheoretical,
+                foodCostRetained,
+                grossMarginTheoretical,
+                grossMarginReal,
+                grossMarginRetained,
+                isEstimate,
+                ebitda,
+                netProfit
+            };
+        };
+
+        // --- Info-bulles explicatives des KPI ---
+        const KPI_TOOLTIPS = {
+            'kpi-total-sales': "Total des ventes TTC de la période (tickets importés de LaCaisse). Le montant HT est affiché dessous : TTC ÷ (1 + TVA du produit : 10 %, 20 % pour les surgelés).",
+            'kpi-sales-midi': "Nombre de tickets encaissés avant 17h (heure de Casablanca).",
+            'kpi-sales-soir': "Nombre de tickets encaissés à partir de 17h (heure de Casablanca).",
+            'kpi-total-orders': "Nombre total de tickets (ventes) sur la période.",
+            'kpi-total-panuozzo': "Quantité de produits de type Panuozzo vendus sur la période.",
+            'kpi-total-pizzas': "Quantité de produits de type Pizza vendus (les surgelés « pronto_ » ne sont pas comptés). « Prévues » = estimation de la prévision.",
+            'kpi-avg-order-value': "Panier moyen = ventes TTC ÷ nombre de tickets.",
+            'kpi-sales-sur-place': "Notes sur place déclarées dans Finance. % = part des ventes TTC de la période.",
+            'kpi-sales-emporter': "Notes à emporter déclarées dans Finance. % = part des ventes TTC de la période.",
+            'kpi-sales-livraison-glovo': "Ventes livrées via Glovo, issues des tickets. % = part des ventes TTC de la période.",
+            'kpi-sales-livraison-foodwebsite': "Ventes livrées via Foodwebsite, issues des tickets. % = part des ventes TTC de la période.",
+            'kpi-google-rating': "Note moyenne Google de l'établissement et avis reçus sur les dernières 24 h.",
+            'kpi-food-cost': "Food cost théorique = coût des ingrédients selon les fiches techniques × quantités vendues. % = part du CA HT.",
+            'kpi-food-cost-real': "Food cost réel = stock initial + achats reçus − stock final, valorisés au coût des ingrédients. Nécessite deux inventaires validés (début et fin de période, écart toléré 3 jours) couvrant au moins 80 % des ingrédients. Sinon : N/A.",
+            'kpi-gross-margin': "Marge brute théorique = CA HT − food cost théorique. % = part du CA HT.",
+            'kpi-gross-margin-real': "Marge brute réelle = CA HT − food cost réel. N/A tant qu'aucun inventaire exploitable ne couvre la période.",
+            'kpi-ebitda': "EBITDA = marge brute − charges d'exploitation (salaires, loyer, énergie, commissions, marketing…). Base : food cost réel si inventaire, sinon estimation = food cost théorique + pertes enregistrées.",
+            'kpi-net-profit': "Bénéfice net = EBITDA − amortissements − intérêts financiers − impôts − autres charges non courantes + autres produits (catégories « Hors exploitation » de l'onglet Charges). Estimatif sans inventaire.",
+            'kpi-total-purchases': "Indicateur d'approvisionnement : total des commandes fournisseurs reçues sur la période (matières premières, hors commandes marquées « charge »). N'entre pas dans le calcul du résultat.",
+            'kpi-unpaid-purchases': "Dettes fournisseurs : commandes reçues et non encore payées. N'entre pas dans le calcul du résultat.",
+            'kpi-total-losses': "Valeur des pertes déclarées (produits et ingrédients) au coût de revient. Déduite uniquement dans l'estimation sans inventaire ; avec un inventaire, elle est déjà incluse dans le food cost réel.",
+            'kpi-payroll': "Total des salaires de la période (inclus dans les charges d'exploitation).",
+            'kpi-total-charges': "Charges d'exploitation de la période (salaires, loyer, énergie, commissions TPE/Glovo, marketing, packaging, etc.), hors amortissements, intérêts, impôts et éléments non courants."
+        };
+
+        const setKpiTip = (valueId, text) => {
+            const tip = document.querySelector(`.kpi-info[data-tip-for="${valueId}"]`);
+            if (tip) tip.setAttribute('data-tip', text);
+        };
+
+        const installKpiTooltips = () => {
+            Object.entries(KPI_TOOLTIPS).forEach(([valueId, text]) => {
+                const valueEl = document.getElementById(valueId);
+                const heading = valueEl?.closest('.bg-white')?.querySelector('h3');
+                if (!heading) return;
+                const existing = heading.querySelector('.kpi-info');
+                if (existing) return;
+                const tip = document.createElement('span');
+                tip.className = 'kpi-info';
+                tip.tabIndex = 0;
+                tip.setAttribute('role', 'note');
+                tip.setAttribute('aria-label', 'Explication du KPI');
+                tip.setAttribute('data-tip-for', valueId);
+                tip.setAttribute('data-tip', text);
+                tip.textContent = 'i';
+                heading.appendChild(tip);
+            });
         };
 
         const setKpiFilterState = (startDate, endDate, label) => {
@@ -6158,29 +6472,24 @@ let allDailyPayments = [];
             });
 
             const totalOrders = filteredOrders.length;
-const grossMargin = totalSales - totalCogs;
+// Résultat : CA HT, food cost théorique/réel, marges, EBITDA et bénéfice net (voir computeProfitability)
+const fin = computeProfitability({
+    orders: filteredOrders,
+    charges: filteredCharges,
+    totalCogs,
+    lossesValue: totalLossesValue,
+    startDate: filterStartDate,
+    endDate: filterEndDate
+});
 
-// 2. Taux de Marge Brute (%)
-// On vérifie si totalSales > 0 pour éviter une division par zéro
-const grossMarginRate = totalSales > 0 ? (grossMargin / totalSales) * 100 : 0;
-
-// 3. Panier Moyen (Mad)
-// On vérifie si totalOrders > 0
+// Panier Moyen (Mad)
 const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
 
-// 4. Taux par rapport au CA (%)
+// Parts du CA TTC (répartition par canal) et ratios de rentabilité sur CA HT (N/A si CA nul)
 const pctOfSales = (value) => totalSales > 0 ? `${((value / totalSales) * 100).toFixed(1)} %` : '0 %';
-const lossRate = totalSales > 0 ? (totalLossesValue / totalSales) * 100 : 0;
-const foodCostRate = totalSales > 0 ? (totalCogs / totalSales) * 100 : 0;
-const totalPayroll = filteredCharges
-    .filter(charge => charge.type === 'salary')
-    .reduce((sum, charge) => sum + charge.amount, 0);
-const payrollRate = totalSales > 0 ? (totalPayroll / totalSales) * 100 : 0;
-const operatingCharges = filteredCharges.reduce((sum, charge) => sum + charge.amount, 0);
-const ebitda = grossMargin - operatingCharges;
-const ebitdaRate = totalSales > 0 ? (ebitda / totalSales) * 100 : 0;
-const totalCharges = operatingCharges;
-const netProfit = totalSales - (totalCharges + totalPurchases);
+const pctOfSalesHt = (value) => formatRatioOfSalesHt(value, fin.salesHt);
+const totalPayroll = fin.lines.payroll;
+const operatingCharges = fin.lines.operating;
 
 
 // ^ ^ ^ **FIN DES 4 CALCULS** ^ ^ ^
@@ -6193,11 +6502,11 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
             document.getElementById('kpi-sales-soir').textContent = formatKpiInteger(ordersSoir);
             document.getElementById('kpi-sales-soir-rate').textContent = pctOfOrders(ordersSoir);
             document.getElementById('kpi-total-purchases').textContent = formatKpiMoney(totalPurchases);
-            document.getElementById('kpi-total-purchases-rate').textContent = pctOfSales(totalPurchases);
+            document.getElementById('kpi-total-purchases-rate').textContent = pctOfSalesHt(totalPurchases);
             document.getElementById('kpi-unpaid-purchases').textContent = formatKpiMoney(totalUnpaidPurchases);
-            document.getElementById('kpi-unpaid-purchases-rate').textContent = pctOfSales(totalUnpaidPurchases);
+            document.getElementById('kpi-unpaid-purchases-rate').textContent = pctOfSalesHt(totalUnpaidPurchases);
             document.getElementById('kpi-total-losses').textContent = formatKpiMoney(totalLossesValue);
-            document.getElementById('kpi-total-losses-rate').textContent = `${lossRate.toFixed(1)} %`;
+            document.getElementById('kpi-total-losses-rate').textContent = pctOfSalesHt(totalLossesValue);
             document.getElementById('kpi-total-orders').textContent = formatKpiInteger(totalOrders);
             document.getElementById('kpi-total-pizzas').textContent = formatKpiInteger(totalPizzasSold);
             document.getElementById('kpi-total-panuozzo').textContent = formatKpiInteger(totalPanuozzoSold);
@@ -6216,18 +6525,59 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
             document.getElementById('kpi-sales-livraison-foodwebsite-count').textContent = formatSalesCount(ordersFoodwebsite);
             renderGoogleReviewsKpi();
             document.getElementById('kpi-avg-order-value').textContent = formatKpiMoney(avgOrderValue);
-            document.getElementById('kpi-gross-margin').textContent = formatKpiMoney(grossMargin);
-            document.getElementById('kpi-gross-margin-rate').textContent = `${grossMarginRate.toFixed(1)} %`;
-            document.getElementById('kpi-food-cost').textContent = formatKpiMoney(totalCogs);
-            document.getElementById('kpi-food-cost-rate').textContent = `${foodCostRate.toFixed(1)} %`;
+            installKpiTooltips();
+            document.getElementById('kpi-total-sales-ht').textContent = `HT : ${formatKpiMoney(fin.salesHt)}`;
+            document.getElementById('kpi-food-cost').textContent = formatKpiMoney(fin.foodCostTheoretical);
+            document.getElementById('kpi-food-cost-rate').textContent = pctOfSalesHt(fin.foodCostTheoretical);
+            document.getElementById('kpi-gross-margin').textContent = formatKpiMoney(fin.grossMarginTheoretical);
+            document.getElementById('kpi-gross-margin-rate').textContent = pctOfSalesHt(fin.grossMarginTheoretical);
+
+            const realFood = fin.realFoodCost;
+            const realNote = realFood.available
+                ? `Inventaire ${formatDateKeyFr(realFood.openingDate)} → ${formatDateKeyFr(realFood.closingDate)}`
+                : 'Inventaire requis';
+            document.getElementById('kpi-food-cost-real').textContent = realFood.available ? formatKpiMoney(realFood.value) : 'N/A';
+            document.getElementById('kpi-food-cost-real-rate').textContent = realFood.available ? pctOfSalesHt(realFood.value) : 'N/A';
+            document.getElementById('kpi-food-cost-real-note').textContent = realNote;
+            document.getElementById('kpi-gross-margin-real').textContent = realFood.available ? formatKpiMoney(fin.grossMarginReal) : 'N/A';
+            document.getElementById('kpi-gross-margin-real-rate').textContent = realFood.available ? pctOfSalesHt(fin.grossMarginReal) : 'N/A';
+            document.getElementById('kpi-gross-margin-real-note').textContent = realNote;
+            const realFoodTip = KPI_TOOLTIPS['kpi-food-cost-real'];
+            setKpiTip('kpi-food-cost-real', realFood.available
+                ? `${realFoodTip} Calcul actuel : stock initial ${formatKpiMoney(realFood.openingValue)} + achats reçus ${formatKpiMoney(realFood.purchases)} − stock final ${formatKpiMoney(realFood.closingValue)} (valorisé au coût actuel des ingrédients).`
+                : `${realFoodTip} Indisponible : ${realFood.reason}`);
+            setKpiTip('kpi-gross-margin-real', realFood.available
+                ? KPI_TOOLTIPS['kpi-gross-margin-real']
+                : `${KPI_TOOLTIPS['kpi-gross-margin-real']} Indisponible : ${realFood.reason}`);
+
             document.getElementById('kpi-payroll').textContent = formatKpiMoney(totalPayroll);
-            document.getElementById('kpi-payroll-rate').textContent = `${payrollRate.toFixed(1)} %`;
+            document.getElementById('kpi-payroll-rate').textContent = pctOfSalesHt(totalPayroll);
             document.getElementById('kpi-total-charges').textContent = formatKpiMoney(operatingCharges);
-            document.getElementById('kpi-total-charges-rate').textContent = pctOfSales(operatingCharges);
-            document.getElementById('kpi-ebitda').textContent = formatKpiMoney(ebitda);
-            document.getElementById('kpi-ebitda-rate').textContent = `${ebitdaRate.toFixed(1)} %`;
-            document.getElementById('kpi-net-profit').textContent = formatKpiMoney(netProfit);
-            document.getElementById('kpi-net-profit-rate').textContent = pctOfSales(netProfit);
+            document.getElementById('kpi-total-charges-rate').textContent = pctOfSalesHt(operatingCharges);
+            document.getElementById('kpi-ebitda').textContent = formatKpiMoney(fin.ebitda);
+            document.getElementById('kpi-ebitda-rate').textContent = pctOfSalesHt(fin.ebitda);
+            document.getElementById('kpi-net-profit').textContent = formatKpiMoney(fin.netProfit);
+            document.getElementById('kpi-net-profit-rate').textContent = pctOfSalesHt(fin.netProfit);
+
+            const setBasis = (id, text, estimate) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.textContent = text;
+                el.classList.toggle('is-estimate', !!estimate);
+                el.classList.toggle('text-gray-400', !estimate);
+            };
+            setBasis('kpi-ebitda-basis',
+                fin.isEstimate ? 'Estimatif · food cost théorique + pertes' : 'Base : food cost réel',
+                fin.isEstimate);
+            setBasis('kpi-net-profit-basis',
+                `Marge nette${fin.isEstimate ? ' · estimatif' : ''}`,
+                fin.isEstimate);
+            const estimateTip = fin.isEstimate
+                ? ` Estimation en cours (${realFood.reason}) : food cost retenu = théorique ${formatKpiMoney(fin.foodCostTheoretical)} + pertes ${formatKpiMoney(totalLossesValue)}.`
+                : ` Base : food cost réel ${formatKpiMoney(fin.foodCostRetained)} (pertes déjà incluses).`;
+            setKpiTip('kpi-ebitda', `${KPI_TOOLTIPS['kpi-ebitda']}${estimateTip}`);
+            const nonOperating = fin.lines;
+            setKpiTip('kpi-net-profit', `${KPI_TOOLTIPS['kpi-net-profit']}${estimateTip} Période : amortissements ${formatKpiMoney(nonOperating.depreciation)}, intérêts ${formatKpiMoney(nonOperating.interest)}, impôts ${formatKpiMoney(nonOperating.incomeTax)}, autres charges ${formatKpiMoney(nonOperating.otherCharge)}, autres produits ${formatKpiMoney(nonOperating.otherIncome)}.`);
   // --- TOP 10 PIZZAS ET TOP 5 BOISSONS ---
             const topPizzas = getTopFromBucket(topBuckets.Pizza, 15);
             const topDrinks = getTopFromBucket(topBuckets.Boisson, 15);
@@ -6241,7 +6591,7 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
             renderTopProducts(topPanuozzo, 'top-panuozzo-list', 'Aucun panuozzo vendu dans cette période');
             renderTopProducts(topDesserts, 'top-desserts-list', 'Aucun dessert vendu dans cette période');
 
-            renderOperatingChargesBreakdown(filteredCharges, totalSales, filterLabel);
+            renderOperatingChargesBreakdown(filteredCharges.filter(charge => !isNonOperatingCharge(charge)), fin.salesHt, filterLabel);
             renderPredictedPizzas();
             const aiPeriodHint = document.getElementById('ai-analysis-period-hint');
             if (aiPeriodHint) aiPeriodHint.textContent = `Période analysée : ${filterLabel.replace(/^Période\s*:\s*/i, '')}`;
@@ -7383,17 +7733,25 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
                 else ticketBuckets[5].count += 1;
             });
 
-            const grossMargin = totalSales - totalCogs;
+            // Même logique financière que le tableau de bord (CA HT, food cost théorique/réel, EBITDA, résultat net).
+            const fin = computeProfitability({
+                orders: filteredOrders,
+                charges: filteredCharges,
+                totalCogs,
+                lossesValue: totalLossesValue,
+                startDate: filterStartDate,
+                endDate: filterEndDate
+            });
+            const salesHt = fin.salesHt;
+            const grossMargin = fin.grossMarginTheoretical;
             const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
-            const foodCostRate = totalSales > 0 ? (totalCogs / totalSales) * 100 : 0;
-            const purchasesRate = totalSales > 0 ? (totalPurchases / totalSales) * 100 : 0;
-            const grossMarginRate = totalSales > 0 ? (grossMargin / totalSales) * 100 : 0;
-            const totalPayroll = filteredCharges
-                .filter(charge => charge.type === 'salary')
-                .reduce((sum, charge) => sum + (charge.amount || 0), 0);
-            const operatingCharges = filteredCharges.reduce((sum, charge) => sum + (charge.amount || 0), 0);
-            const ebitda = grossMargin - operatingCharges;
-            const netProfit = totalSales - (operatingCharges + totalPurchases);
+            const foodCostRate = salesHt > 0 ? (totalCogs / salesHt) * 100 : 0;
+            const purchasesRate = salesHt > 0 ? (totalPurchases / salesHt) * 100 : 0;
+            const grossMarginRate = salesHt > 0 ? (grossMargin / salesHt) * 100 : 0;
+            const totalPayroll = fin.lines.payroll;
+            const operatingCharges = fin.lines.operating;
+            const ebitda = fin.ebitda;
+            const netProfit = fin.netProfit;
 
             const bestPractices = {
                 note: 'Référentiel restauration / pizzeria (ordres de grandeur). À adapter au contexte Solo Casablanca.',
@@ -7428,8 +7786,8 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
                 'Nettoyage et dératisation': { min: 0.5, max: 2, ideal: 1 }
             };
 
-            const chargesBreakdown = buildOperatingChargesBreakdown(filteredCharges).map(c => {
-                const pctOfSales = totalSales > 0 ? (c.amount / totalSales) * 100 : 0;
+            const chargesBreakdown = buildOperatingChargesBreakdown(filteredCharges.filter(charge => !isNonOperatingCharge(charge))).map(c => {
+                const pctOfSales = salesHt > 0 ? (c.amount / salesHt) * 100 : 0;
                 const bench = chargeLabelToBenchmark[c.name] || null;
                 let vsBestPractice = 'Pas de benchmark spécifique — juger au poids relatif';
                 let status = 'INCONNU';
@@ -7540,19 +7898,19 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
                     metric: 'Marge brute %',
                     actualPct: roundAi(grossMarginRate, 1),
                     bestPractice: `${bestPractices.grossMarginPct.min}-${bestPractices.grossMarginPct.max}%`,
-                    status: totalSales === 0 ? 'INCONNU' : (grossMarginRate < bestPractices.grossMarginPct.min ? 'ALERTE' : 'OK')
+                    status: salesHt === 0 ? 'INCONNU' : (grossMarginRate < bestPractices.grossMarginPct.min ? 'ALERTE' : 'OK')
                 },
                 {
                     metric: 'Masse salariale % CA',
-                    actualPct: totalSales > 0 ? roundAi((totalPayroll / totalSales) * 100, 1) : 0,
+                    actualPct: salesHt > 0 ? roundAi((totalPayroll / salesHt) * 100, 1) : 0,
                     bestPractice: `${bestPractices.payrollPct.min}-${bestPractices.payrollPct.max}%`,
-                    status: totalSales === 0 ? 'INCONNU' : ((totalPayroll / totalSales) * 100 > bestPractices.payrollPct.max ? 'CRITIQUE' : 'OK')
+                    status: salesHt === 0 ? 'INCONNU' : ((totalPayroll / salesHt) * 100 > bestPractices.payrollPct.max ? 'CRITIQUE' : 'OK')
                 },
                 {
                     metric: 'Charges exploitation % CA',
-                    actualPct: totalSales > 0 ? roundAi((operatingCharges / totalSales) * 100, 1) : 0,
+                    actualPct: salesHt > 0 ? roundAi((operatingCharges / salesHt) * 100, 1) : 0,
                     bestPractice: `${bestPractices.operatingChargesExFoodPct.min}-${bestPractices.operatingChargesExFoodPct.max}%`,
-                    status: totalSales === 0 ? 'INCONNU' : ((operatingCharges / totalSales) * 100 > bestPractices.operatingChargesExFoodPct.max ? 'ALERTE' : 'OK')
+                    status: salesHt === 0 ? 'INCONNU' : ((operatingCharges / salesHt) * 100 > bestPractices.operatingChargesExFoodPct.max ? 'ALERTE' : 'OK')
                 },
                 {
                     metric: 'Taux accompagnement boisson',
@@ -7568,9 +7926,9 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
                 },
                 {
                     metric: 'EBITDA % CA',
-                    actualPct: totalSales > 0 ? roundAi((ebitda / totalSales) * 100, 1) : 0,
+                    actualPct: salesHt > 0 ? roundAi((ebitda / salesHt) * 100, 1) : 0,
                     bestPractice: `${bestPractices.ebitdaPct.min}-${bestPractices.ebitdaPct.max}%`,
-                    status: totalSales === 0 ? 'INCONNU' : ((ebitda / totalSales) * 100 < bestPractices.ebitdaPct.min ? 'ALERTE' : 'OK')
+                    status: salesHt === 0 ? 'INCONNU' : ((ebitda / salesHt) * 100 < bestPractices.ebitdaPct.min ? 'ALERTE' : 'OK')
                 }
             ];
 
@@ -7637,6 +7995,19 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
                     totalPanuozzoSold,
                     totalBoissonsSold,
                     totalDessertsSold,
+                    salesHt: roundAi(salesHt),
+                    resultBasis: fin.isEstimate
+                        ? 'ESTIMATIF : food cost théorique + pertes (aucun inventaire exploitable)'
+                        : 'Food cost réel (inventaires début/fin de période)',
+                    foodCostReal: fin.realFoodCost.available ? roundAi(fin.realFoodCost.value) : null,
+                    grossMarginReal: fin.realFoodCost.available ? roundAi(fin.grossMarginReal) : null,
+                    nonOperating: {
+                        depreciation: roundAi(fin.lines.depreciation),
+                        interest: roundAi(fin.lines.interest),
+                        incomeTax: roundAi(fin.lines.incomeTax),
+                        otherCharges: roundAi(fin.lines.otherCharge),
+                        otherIncome: roundAi(fin.lines.otherIncome)
+                    },
                     foodCostTheoretical: roundAi(totalCogs),
                     foodCostRatePct: roundAi(foodCostRate, 1),
                     purchasesReceived: roundAi(totalPurchases),
@@ -7646,14 +8017,14 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
                     grossMargin: roundAi(grossMargin),
                     grossMarginRatePct: roundAi(grossMarginRate, 1),
                     operatingCharges: roundAi(operatingCharges),
-                    operatingChargesRatePct: totalSales > 0 ? roundAi((operatingCharges / totalSales) * 100, 1) : 0,
+                    operatingChargesRatePct: salesHt > 0 ? roundAi((operatingCharges / salesHt) * 100, 1) : 0,
                     payroll: roundAi(totalPayroll),
-                    payrollRatePct: totalSales > 0 ? roundAi((totalPayroll / totalSales) * 100, 1) : 0,
+                    payrollRatePct: salesHt > 0 ? roundAi((totalPayroll / salesHt) * 100, 1) : 0,
                     ebitda: roundAi(ebitda),
-                    ebitdaRatePct: totalSales > 0 ? roundAi((ebitda / totalSales) * 100, 1) : 0,
+                    ebitdaRatePct: salesHt > 0 ? roundAi((ebitda / salesHt) * 100, 1) : 0,
                     netProfit: roundAi(netProfit),
                     lossesValue: roundAi(totalLossesValue),
-                    lossesRatePct: totalSales > 0 ? roundAi((totalLossesValue / totalSales) * 100, 1) : 0,
+                    lossesRatePct: salesHt > 0 ? roundAi((totalLossesValue / salesHt) * 100, 1) : 0,
                     lossesCount: filteredLosses.length
                 },
                 tickets: {
@@ -9808,7 +10179,9 @@ const renderOrderHistory = (history) => {
                     ${categoryBadge}
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
-                    <p class="font-bold text-lg text-red-600">${charge.amount.toFixed(2)} Mad</p>
+                    ${isOtherIncomeCharge(charge)
+                        ? `<p class="font-bold text-lg text-green-600" title="Produit : ajouté au bénéfice net">+${charge.amount.toFixed(2)} Mad</p>`
+                        : `<p class="font-bold text-lg text-red-600">${charge.amount.toFixed(2)} Mad</p>`}
                     ${isAuto ? '' : `<button type="button" data-id="${charge.id}" class="edit-charge-tag-btn text-gray-500 hover:text-gray-800 transition-colors" title="Étiqueter la charge">
                         <i class="fas fa-tag"></i>
                     </button>
@@ -12256,10 +12629,18 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                                 data.paidAt = existingPo.paidAt; // Preserve existing paidAt
                             }
                         }
-                        if (existingPo && existingPo.status === 'received' && existingPo.isCharge !== true) {
+                        if (existingPo && existingPo.status === 'received') {
+                            // Une commande réceptionnée peut passer en charge (stock retiré) ou revenir en achat (stock rajouté).
+                            const wasCharge = existingPo.isCharge === true;
                             const oldLines = existingPo.items || [];
                             data.items = currentPurchaseOrderItems.map(item => {
-                                const previous = oldLines.find(line => line.id === item.id && Number(line.quantity) === Number(item.quantity));
+                                if (isCharge) {
+                                    const { stockQuantity: _ignored, ...plainItem } = item;
+                                    return plainItem;
+                                }
+                                const previous = wasCharge
+                                    ? null
+                                    : oldLines.find(line => line.id === item.id && Number(line.quantity) === Number(item.quantity));
                                 const stockQuantity = previous
                                     ? historicalStockQuantity(previous)
                                     : purchaseStockQuantity(item.id, item.quantity);
@@ -12270,8 +12651,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                                 if (!id || !qty) return;
                                 stockDelta.set(id, (stockDelta.get(id) || 0) + qty);
                             };
-                            oldLines.forEach(item => addStockDelta(item.id, -historicalStockQuantity(item)));
-                            data.items.forEach(item => addStockDelta(item.id, item.stockQuantity));
+                            if (!wasCharge) oldLines.forEach(item => addStockDelta(item.id, -historicalStockQuantity(item)));
+                            if (!isCharge) data.items.forEach(item => addStockDelta(item.id, item.stockQuantity));
                             const batch = writeBatch(db);
                             const missingIngredients = [];
                             stockDelta.forEach((qty, id) => {
@@ -12428,8 +12809,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
         : 'Modifier la Commande Fournisseur'; 
         
     document.getElementById('po-id').value = poId; 
-    // Une commande déjà réceptionnée ne peut plus changer de nature (stock déjà impacté) ; la catégorie reste modifiable.
-    setPoChargeFields(purchaseOrder.isCharge === true, purchaseOrder.chargeCategory || '', isReceived);
+    // Toujours modifiable, même réceptionnée ou payée : le stock est ajusté à l'enregistrement.
+    setPoChargeFields(purchaseOrder.isCharge === true, purchaseOrder.chargeCategory || '', false);
     document.getElementById('po-supplier-select').value = purchaseOrder.supplierId;
     document.getElementById('po-order-number').value = purchaseOrder.orderNumber || '';
     // N° de facture toujours modifiable, même après réception
