@@ -2260,6 +2260,17 @@
                     <label for="po-order-number" class="block text-sm font-medium text-gray-700">N° de facture <span class="text-gray-400 font-normal">(facultatif)</span></label>
                     <input type="text" id="po-order-number" class="mt-1 w-full input-style" placeholder="Ex: FAC-2026-001" autocomplete="off">
                 </div>
+                <!-- Achat considéré comme charge -->
+                <div class="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <label class="flex items-start gap-2 cursor-pointer">
+                        <input type="checkbox" id="po-is-charge" class="mt-1 h-4 w-4 text-gray-800 border-gray-300 rounded focus:ring-gray-700">
+                        <span class="text-sm text-gray-700"><span class="font-medium">Cet achat est une charge</span> (pas de la matière première)<span class="block text-xs text-gray-500">Il sort des Achats, ne modifie pas le stock, et la charge est ajoutée automatiquement à la réception.</span></span>
+                    </label>
+                    <div id="po-charge-category-wrap" class="mt-3 hidden">
+                        <label for="po-charge-category" class="block text-sm font-medium text-gray-700">Catégorie de charge</label>
+                        <select id="po-charge-category" class="mt-1 w-full input-style"></select>
+                    </div>
+                </div>
                 <!-- Statut de Paiement -->
                 <div class="mt-4">
                     <label class="block text-sm font-medium text-gray-700">Statut de Paiement</label>
@@ -3139,11 +3150,15 @@ let allDailyPayments = [];
             dataListenersStarted = true;
             trackedSnapshot('suppliers', suppliersCol, snapshot => {
                 allSuppliers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                if (!snapshot.metadata?.fromCache) poChargeSyncState.suppliers = true;
+                schedulePurchaseChargeSync();
                 markDirty('suppliers');
             });
             trackedSnapshot('purchaseOrders', purchaseOrdersCol, snapshot => {
                 allPurchaseOrders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allPurchaseOrders.sort((a,b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                if (!snapshot.metadata?.fromCache) poChargeSyncState.purchases = true;
+                schedulePurchaseChargeSync();
                 markDirty('purchaseOrders', 'kpis', 'inventaire');
             });
             trackedSnapshot('ingredients', ingredientsCol, snapshot => {
@@ -3174,8 +3189,9 @@ let allDailyPayments = [];
                 allCharges = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allCharges.sort((a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
                 autoTagLegacyCharges(allCharges);
-                if (!snapshot.metadata?.fromCache) tpeSyncState.charges = true;
+                if (!snapshot.metadata?.fromCache) { tpeSyncState.charges = true; poChargeSyncState.charges = true; }
                 scheduleTpeCommissionSync();
+                schedulePurchaseChargeSync();
                 markDirty('charges', 'kpis');
             });
             trackedSnapshot('employees', employeesCol, snapshot => {
@@ -5604,6 +5620,133 @@ let allDailyPayments = [];
             }
         };
 
+        // Commandes fournisseurs marquées « charge » : elles ne comptent pas dans les Achats ni dans le stock,
+        // la charge correspondante est créée à la réception (catégorie choisie, libellé = fournisseur) et suit les modifications.
+        const PURCHASE_CHARGE_TYPE = 'purchase-charge';
+        const PURCHASE_CHARGE_CATEGORIES = [
+            'Nettoyage et dératisation',
+            'Packaging cost',
+            'Entretien et maintenance',
+            'Eau et électricité',
+            'Gaz',
+            'Internet',
+            'Loyer',
+            'Assurances',
+            'Comptable',
+            'Abonnement caisse',
+            'Autre charge'
+        ];
+        const purchaseChargeId = (poId) => `purchase-charge-${poId}`;
+        const isAutoPurchaseCharge = (charge) => charge?.type === PURCHASE_CHARGE_TYPE;
+        const isChargePurchaseOrder = (purchaseOrder) => purchaseOrder?.isCharge === true;
+        const poChargeSyncState = { purchases: false, charges: false, suppliers: false, running: false, again: false, timer: null };
+
+        const schedulePurchaseChargeSync = () => {
+            clearTimeout(poChargeSyncState.timer);
+            poChargeSyncState.timer = setTimeout(() => syncPurchaseCharges(), 1500);
+        };
+
+        const syncPurchaseCharges = async () => {
+            if (!poChargeSyncState.purchases || !poChargeSyncState.charges || !poChargeSyncState.suppliers || !chargesCol) return;
+            if (!(canWrite('purchases') || canWrite('charges'))) return;
+            if (poChargeSyncState.running) {
+                poChargeSyncState.again = true;
+                return;
+            }
+            poChargeSyncState.running = true;
+            try {
+                const supplierById = new Map(allSuppliers.map((supplier) => [supplier.id, supplier]));
+                const keepIds = new Set();
+                const desired = new Map();
+                allPurchaseOrders.forEach((purchaseOrder) => {
+                    if (!isChargePurchaseOrder(purchaseOrder) || purchaseOrder.status !== 'received') return;
+                    const id = purchaseChargeId(purchaseOrder.id);
+                    keepIds.add(id);
+                    const amount = Math.round((Number(purchaseOrder.totalCost) || 0) * 100) / 100;
+                    const rawDate = toDate(purchaseOrder.receivedAt);
+                    if (amount <= 0 || !rawDate) return;
+                    const date = new Date(rawDate);
+                    date.setHours(12, 0, 0, 0);
+                    const supplierName = supplierById.get(purchaseOrder.supplierId)?.name || 'Fournisseur';
+                    const orderNumber = String(purchaseOrder.orderNumber || '').trim();
+                    desired.set(id, {
+                        purchaseOrderId: purchaseOrder.id,
+                        name: orderNumber ? `${supplierName} · ${orderNumber}` : supplierName,
+                        category: purchaseOrder.chargeCategory || 'Autre charge',
+                        amount,
+                        date
+                    });
+                });
+
+                const autoCharges = allCharges.filter(isAutoPurchaseCharge);
+                const autoById = new Map(autoCharges.map((charge) => [charge.id, charge]));
+                const ops = [];
+                let created = 0;
+                let updated = 0;
+                let removed = 0;
+
+                desired.forEach((entry, chargeId) => {
+                    const payload = {
+                        name: entry.name,
+                        category: entry.category,
+                        tagged: true,
+                        type: PURCHASE_CHARGE_TYPE,
+                        auto: true,
+                        purchaseOrderId: entry.purchaseOrderId,
+                        amount: entry.amount,
+                        date: entry.date
+                    };
+                    const existing = autoById.get(chargeId);
+                    if (!existing) {
+                        ops.push({ kind: 'set', id: chargeId, data: { ...payload, createdAt: serverTimestamp() } });
+                        created += 1;
+                        return;
+                    }
+                    const existingDate = toDate(existing.date);
+                    const sameDay = existingDate && existingDate.toDateString() === entry.date.toDateString();
+                    if (Math.abs((Number(existing.amount) || 0) - entry.amount) > 0.004 || !sameDay
+                        || existing.category !== entry.category || existing.name !== entry.name) {
+                        ops.push({ kind: 'set', id: chargeId, data: payload });
+                        updated += 1;
+                    }
+                });
+
+                autoCharges.forEach((charge) => {
+                    if (!keepIds.has(charge.id)) {
+                        ops.push({ kind: 'delete', id: charge.id });
+                        removed += 1;
+                    }
+                });
+
+                if (ops.length === 0) return;
+
+                const chunkSize = 400;
+                for (let i = 0; i < ops.length; i += chunkSize) {
+                    const batch = writeBatch(db);
+                    ops.slice(i, i + chunkSize).forEach((op) => {
+                        const ref = doc(chargesCol, op.id);
+                        if (op.kind === 'delete') batch.delete(ref);
+                        else batch.set(ref, op.data, { merge: true });
+                    });
+                    await batch.commit();
+                }
+
+                const parts = [];
+                if (created) parts.push(`${created} créée(s)`);
+                if (updated) parts.push(`${updated} mise(s) à jour`);
+                if (removed) parts.push(`${removed} supprimée(s)`);
+                logActivity('Charges', 'Synchronisation', `Achats en charge · ${parts.join(', ')}`);
+            } catch (error) {
+                console.error('Synchronisation achats en charge:', error);
+            } finally {
+                poChargeSyncState.running = false;
+                if (poChargeSyncState.again) {
+                    poChargeSyncState.again = false;
+                    schedulePurchaseChargeSync();
+                }
+            }
+        };
+
         const PREDEFINED_OPERATING_CHARGE_TYPES = STRUCTURED_CHARGE_CATEGORIES
             .map(normalizeChargeCategory)
             .filter((value, index, arr) => value && arr.indexOf(value) === index);
@@ -5922,7 +6065,7 @@ let allDailyPayments = [];
             let totalPurchases = 0;
             let totalUnpaidPurchases = 0;
             for (const purchaseOrder of allPurchaseOrders) {
-                if (purchaseOrder.status !== 'received') continue;
+                if (purchaseOrder.status !== 'received' || purchaseOrder.isCharge === true) continue;
                 if (filterStartDate && !isWithinDateRange(purchaseOrder.receivedAt, filterStartDate, filterEndDate)) continue;
                 const cost = purchaseOrder.totalCost || 0;
                 totalPurchases += cost;
@@ -7074,7 +7217,7 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
             const purchaseOrdersDetail = [];
 
             for (const purchaseOrder of allPurchaseOrders) {
-                if (purchaseOrder.status !== 'received') continue;
+                if (purchaseOrder.status !== 'received' || purchaseOrder.isCharge === true) continue;
                 if (filterStartDate && !isWithinDateRange(purchaseOrder.receivedAt, filterStartDate, filterEndDate)) continue;
                 const cost = purchaseOrder.totalCost || 0;
                 totalPurchases += cost;
@@ -8402,7 +8545,7 @@ const netProfit = totalSales - (totalCharges + totalPurchases);
         const receptionsForInventoryDate = (date) => {
             const received = new Map();
             allPurchaseOrders.forEach((purchaseOrder) => {
-                if (purchaseOrder.status !== 'received') return;
+                if (purchaseOrder.status !== 'received' || purchaseOrder.isCharge === true) return;
                 if (localDateKey(purchaseOrder.receivedAt) !== date) return;
                 (purchaseOrder.items || []).forEach((item) => {
                     const quantity = historicalStockQuantity(item);
@@ -9549,6 +9692,7 @@ const renderOrderHistory = (history) => {
                             <div class="text-right">
                                 <div class="flex flex-col items-end gap-1">
                                     <span class="text-xs font-bold py-1 px-2 rounded-full ${isReceived ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${isReceived ? 'Reçue' : 'En attente'}</span>
+                                    ${po.isCharge === true ? `<span class="text-xs font-bold py-1 px-2 rounded-full bg-blue-100 text-blue-800" title="Charge : hors matière première et hors stock">Charge · ${po.chargeCategory || 'Autre charge'}</span>` : ''}
                                     ${paymentTag} <!-- NEW TAG ADDED -->
                                 </div>
                                 ${isReceived ? `<p class="text-xs text-gray-500 mt-1">Reçue le ${formatDateToDDMMYYYY(po.receivedAt)}</p>` : ''}
@@ -9649,11 +9793,13 @@ const renderOrderHistory = (history) => {
             const d = toDate(charge.date);
             const displayDate = d ? formatDateToDDMMYYYY(d) : 'Date inconnue';
             const displayCategory = getChargeDisplayCategory(charge);
-            const isAuto = isAutoTpeCharge(charge) || charge.type === MARKETING_CHARGE_TYPE;
+            const isAutoPurchase = isAutoPurchaseCharge(charge);
+            const isAuto = isAutoTpeCharge(charge) || charge.type === MARKETING_CHARGE_TYPE || isAutoPurchase;
             const isAutoMarketing = charge.type === MARKETING_CHARGE_TYPE;
             const categoryBadge = `<span class="inline-block mt-1 text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">${displayCategory}</span>`
+                + (isAutoPurchase ? ` <span class="inline-block mt-1 text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full" title="Ajoutée automatiquement depuis une commande fournisseur marquée « charge ». Modifie ou supprime la commande dans Achats pour la changer.">Auto · Achat</span>` : '')
                 + (isAutoMarketing ? ` <span class="inline-block mt-1 text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full" title="Ajoutée automatiquement depuis l'onglet Marketing. Modifie ou supprime l'opération pour la changer.">Auto · Marketing</span>` : '')
-                + (isAuto && !isAutoMarketing ? ` <span class="inline-block mt-1 text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full" title="Calculée automatiquement : 1,61 % des encaissements TPE de la déclaration Finance (${Number(charge.tpeBase || 0).toFixed(2)} Mad)">Auto · 1,61 % de ${Number(charge.tpeBase || 0).toFixed(2)} Mad</span>` : '');
+                + (isAuto && !isAutoMarketing && !isAutoPurchase ? ` <span class="inline-block mt-1 text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full" title="Calculée automatiquement : 1,61 % des encaissements TPE de la déclaration Finance (${Number(charge.tpeBase || 0).toFixed(2)} Mad)">Auto · 1,61 % de ${Number(charge.tpeBase || 0).toFixed(2)} Mad</span>` : '');
 
             card.innerHTML = `
                 <div class="min-w-0">
@@ -11863,8 +12009,28 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
             }
         }; 
         
+        const setPoChargeFields = (isCharge = false, category = '', locked = false) => {
+            const checkbox = document.getElementById('po-is-charge');
+            const select = document.getElementById('po-charge-category');
+            const wrap = document.getElementById('po-charge-category-wrap');
+            if (!checkbox || !select || !wrap) return;
+            const categories = PURCHASE_CHARGE_CATEGORIES.includes(category) || !category
+                ? PURCHASE_CHARGE_CATEGORIES
+                : [...PURCHASE_CHARGE_CATEGORIES, category];
+            select.innerHTML = categories.map((name) => `<option value="${name}">${name}</option>`).join('');
+            select.value = category || PURCHASE_CHARGE_CATEGORIES[0];
+            checkbox.checked = !!isCharge;
+            checkbox.disabled = !!locked;
+            select.disabled = false;
+            wrap.classList.toggle('hidden', !checkbox.checked);
+        };
+        document.getElementById('po-is-charge')?.addEventListener('change', (event) => {
+            document.getElementById('po-charge-category-wrap')?.classList.toggle('hidden', !event.target.checked);
+        });
+
         document.getElementById('add-purchase-order-btn').addEventListener('click', () => { 
             document.getElementById('purchase-order-form').reset(); 
+            setPoChargeFields(false, '', false);
             document.getElementById('po-id').value = ''; 
             document.getElementById('po-order-number').value = '';
             document.getElementById('po-order-number').disabled = false;
@@ -12047,7 +12213,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
             const paymentStatus = document.querySelector('input[name="po-payment-status"]:checked').value;
             // *** END NEW ***
             const orderNumber = (document.getElementById('po-order-number')?.value || '').trim();
-
+            const isCharge = !!document.getElementById('po-is-charge')?.checked;
+            const chargeCategory = document.getElementById('po-charge-category')?.value || 'Autre charge';
 
             let invoiceUrl = '';
             const existingPo = poId ? allPurchaseOrders.find(po => po.id === poId) : null;
@@ -12068,7 +12235,9 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                         totalCost: totalCost, // Utilise le total de l'input
                         invoiceUrl: url,
                         paymentStatus: paymentStatus, // *** NEW: Add to data ***
-                        orderNumber: orderNumber || ''
+                        orderNumber: orderNumber || '',
+                        isCharge,
+                        chargeCategory: isCharge ? chargeCategory : ''
                     };
                     console.log("Data to save:", data); // Debug log 5
 
@@ -12087,7 +12256,7 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                                 data.paidAt = existingPo.paidAt; // Preserve existing paidAt
                             }
                         }
-                        if (existingPo && existingPo.status === 'received') {
+                        if (existingPo && existingPo.status === 'received' && existingPo.isCharge !== true) {
                             const oldLines = existingPo.items || [];
                             data.items = currentPurchaseOrderItems.map(item => {
                                 const previous = oldLines.find(line => line.id === item.id && Number(line.quantity) === Number(item.quantity));
@@ -12199,11 +12368,12 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                 const poDoc = await getDoc(doc(purchaseOrdersCol, poId)); 
                 const purchaseOrder = poDoc.data(); 
                 const batch = writeBatch(db); 
-                const receivedItems = (purchaseOrder.items || []).map(item => ({
+                const isChargeOrder = purchaseOrder.isCharge === true;
+                const receivedItems = (purchaseOrder.items || []).map(item => (isChargeOrder ? { ...item } : {
                     ...item,
                     stockQuantity: purchaseStockQuantity(item.id, item.quantity)
                 }));
-                receivedItems.forEach(item => {
+                if (!isChargeOrder) receivedItems.forEach(item => {
                     const ingRef = doc(ingredientsCol, item.id);
                     const quantityToAdd = Number(item.stockQuantity) || 0;
                     if (quantityToAdd > 0) {
@@ -12216,7 +12386,7 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                 await batch.commit();
                 const receivedSupplier = allSuppliers.find(s => s.id === purchaseOrder.supplierId)?.name || '';
                 logActivity('Achats', 'Réception', `Commande ${purchaseOrder.orderNumber || ''} ${receivedSupplier} · ${Number(purchaseOrder.totalCost || 0).toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
-                showToast('Stock mis à jour !');
+                showToast(isChargeOrder ? 'Charge enregistrée (stock inchangé).' : 'Stock mis à jour !');
                 } catch (error) {
                     console.error(error);
                     showToast('Erreur lors de la réception.');
@@ -12258,6 +12428,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
         : 'Modifier la Commande Fournisseur'; 
         
     document.getElementById('po-id').value = poId; 
+    // Une commande déjà réceptionnée ne peut plus changer de nature (stock déjà impacté) ; la catégorie reste modifiable.
+    setPoChargeFields(purchaseOrder.isCharge === true, purchaseOrder.chargeCategory || '', isReceived);
     document.getElementById('po-supplier-select').value = purchaseOrder.supplierId;
     document.getElementById('po-order-number').value = purchaseOrder.orderNumber || '';
     // N° de facture toujours modifiable, même après réception
@@ -12304,6 +12476,7 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                  if (!poToReorder) return;
                  document.getElementById('purchase-order-form').reset();
                  document.getElementById('po-id').value = ''; // Clear ID for new order
+                 setPoChargeFields(poToReorder.isCharge === true, poToReorder.chargeCategory || '', false);
                  document.getElementById('po-order-number').value = '';
                  document.getElementById('po-order-number').disabled = false;
                  document.getElementById('po-modal-title').textContent = 'Nouvelle Commande Fournisseur (Relance)';
