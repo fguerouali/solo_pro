@@ -962,15 +962,15 @@
                         <p id="kpi-total-panuozzo" class="kpi-value text-gray-900 mt-1">0</p>
                     </div>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
-                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Ventes B2B</h3>
-                        <p id="kpi-b2b-sales" class="kpi-value text-gray-900 mt-1">0.00 Mad</p>
-                        <p id="kpi-b2b-count" class="text-xs text-gray-400 mt-1">0 pièce · 0 vente</p>
-                        <p class="text-xs text-gray-400">Prix HT</p>
-                    </div>
-                    <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
                         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Pizzas Vendues</h3>
                         <p id="kpi-total-pizzas" class="kpi-value text-gray-900 mt-1">0</p>
                         <p id="kpi-pizzas-predicted" class="text-xs text-gray-400 mt-1">Prévues …</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Ventes B2B</h3>
+                        <p id="kpi-b2b-sales" class="kpi-value text-gray-900 mt-1">0.00 Mad</p>
+                        <p id="kpi-b2b-sales-ht" class="text-xs font-semibold text-gray-500 mt-1">HT : 0,00 Mad</p>
+                        <p id="kpi-b2b-count" class="text-xs text-gray-400 mt-1">0 pièce · 0 vente</p>
                     </div>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
                         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Panier Moyen</h3>
@@ -6098,7 +6098,7 @@ let allDailyPayments = [];
             'kpi-sales-soir': "Nombre de tickets encaissés à partir de 17h (heure de Casablanca).",
             'kpi-total-orders': "Nombre de tickets (ventes) sur la période, hors ventes B2B.",
             'kpi-total-panuozzo': "Quantité de produits de type Panuozzo vendus sur la période.",
-            'kpi-b2b-sales': "Ventes B2B (produits de type B2B saisis dans Ventes, TVA 20 %) = somme prix × quantité, affichée HT. Elles comptent dans le CA, le food cost et le résultat, mais pas dans les tickets, le panier moyen, midi/soir, les canaux ni « Panuozzo vendus ».",
+            'kpi-b2b-sales': "Ventes B2B (produits de type B2B saisis dans Ventes, TVA 20 %) = somme prix TTC × quantité ; le montant HT (TVA 20 %) est affiché dessous. Elles comptent dans le CA, le food cost et le résultat, mais pas dans les tickets, le panier moyen, midi/soir, les canaux ni « Panuozzo vendus ».",
             'kpi-total-pizzas': "Quantité de produits de type Pizza vendus (les surgelés « pronto_ » ne sont pas comptés). « Prévues » = estimation de la prévision.",
             'kpi-avg-order-value': "Panier moyen = ventes TTC ÷ nombre de tickets.",
             'kpi-sales-sur-place': "Notes sur place déclarées dans Finance. % = part des ventes TTC de la période.",
@@ -6463,7 +6463,7 @@ let allDailyPayments = [];
 
             let b2bTicketSales = 0;
             let b2bTickets = 0;
-            let b2bSales = 0;
+            let b2bSalesTtc = 0;
             let b2bPieces = 0;
             filteredOrders.forEach(order => {
                 totalSales += order.totalPrice;
@@ -6487,7 +6487,7 @@ let allDailyPayments = [];
                     totalCogs += getCachedProductCost(product, ingredientById) * item.quantity;
                     if (product.type === 'B2B') {
                         b2bPieces += item.quantity;
-                        b2bSales += (item.quantity * item.price) / (1 + productVatRate('B2B'));
+                        b2bSalesTtc += item.quantity * item.price;
                     }
                     if (product.type === 'Pizza') totalPizzasSold += item.quantity;
                     if (product.type === 'Panuozzo') totalPanuozzoSold += item.quantity;
@@ -6541,7 +6541,8 @@ const operatingCharges = fin.lines.operating;
             document.getElementById('kpi-total-orders').textContent = formatKpiInteger(totalOrders);
             document.getElementById('kpi-total-pizzas').textContent = formatKpiInteger(totalPizzasSold);
             document.getElementById('kpi-total-panuozzo').textContent = formatKpiInteger(totalPanuozzoSold);
-            document.getElementById('kpi-b2b-sales').textContent = formatKpiMoney(b2bSales);
+            document.getElementById('kpi-b2b-sales').textContent = formatKpiMoney(b2bSalesTtc);
+            document.getElementById('kpi-b2b-sales-ht').textContent = `HT : ${formatKpiMoney(b2bSalesTtc / (1 + productVatRate('B2B')))}`;
             document.getElementById('kpi-b2b-count').textContent = `${formatKpiInteger(b2bPieces)} pièce${b2bPieces > 1 ? 's' : ''} · ${formatKpiInteger(b2bTickets)} vente${b2bTickets > 1 ? 's' : ''}`;
             const formatSalesCount = (value) => `${formatKpiInteger(value)} vente${Number(value) > 1 ? 's' : ''}`;
             document.getElementById('kpi-sales-sur-place').textContent = formatKpiMoney(salesSurPlace);
