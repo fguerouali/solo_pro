@@ -10549,7 +10549,7 @@ const renderOrderHistory = (history) => {
         const B2B_NAME_PREFIX = 'b2b_';
         const B2B_CATALOG = [
             { label: 'Panuozzo Bresaola', ht: 47.35 },
-            { label: 'Panuozzo Tonno & oignons confits', ht: 32.29 },
+            { label: 'Panuozzo Tonno & oignons confits', ht: 32.29, alternatives: ['Tonno', 'Thon'] },
             { label: 'Panuozzo Dolce Parma', ht: 45.82 },
             { label: 'Panuozzo Tricolore Végé', ht: 35.06 }
         ];
@@ -10559,18 +10559,26 @@ const renderOrderHistory = (history) => {
                 .map((token) => token.replace(/s$/, ''))
         );
         const findB2BSourceProduct = (label) => {
-            const wanted = b2bTokens(label);
-            let best = null;
-            allProducts
-                .filter((product) => product.type === 'Panuozzo' && Array.isArray(product.recipe) && product.recipe.length > 0)
-                .forEach((product) => {
-                    const tokens = b2bTokens(product.name);
-                    const common = [...wanted].filter((token) => tokens.has(token)).length;
-                    if (common === 0 || common < Math.min(wanted.size, tokens.size)) return;
-                    const score = common / new Set([...wanted, ...tokens]).size;
-                    if (!best || score > best.score) best = { product, score };
-                });
-            return best?.product || null;
+            const search = (wantedLabel) => {
+                const wanted = b2bTokens(wantedLabel);
+                let best = null;
+                allProducts
+                    .filter((product) => product.type === 'Panuozzo' && Array.isArray(product.recipe) && product.recipe.length > 0)
+                    .forEach((product) => {
+                        const tokens = b2bTokens(product.name);
+                        const common = [...wanted].filter((token) => tokens.has(token)).length;
+                        if (common === 0 || common < Math.min(wanted.size, tokens.size)) return;
+                        const score = common / new Set([...wanted, ...tokens]).size;
+                        if (!best || score > best.score) best = { product, score };
+                    });
+                return best?.product || null;
+            };
+            // Nom complet d'abord, puis variantes plus courtes (ex. « Tonno » seul).
+            const alternatives = B2B_CATALOG.find((entry) => entry.label === label)?.alternatives || [];
+            return [label, ...alternatives].map(search).find(Boolean) || null;
+        };
+        const readB2BSeededIds = () => {
+            try { return JSON.parse(localStorage.getItem('solo.b2bSeededIds') || '[]'); } catch (error) { return []; }
         };
         const b2bProductId = (label) => `b2b-${frozenNameKey(label).replace(/ /g, '-')}`;
         const seedB2BProducts = async (options = {}) => {
@@ -10578,11 +10586,13 @@ const renderOrderHistory = (history) => {
             if (!isSuperadmin()) return auto ? undefined : showToast('Accès refusé.');
             if (!productsCol) return;
             const existingKeys = allProducts.filter((product) => product.type === 'B2B').map((product) => frozenNameKey(product.name));
+            const alreadySeeded = readB2BSeededIds();
             const plan = [];
             const missing = [];
             B2B_CATALOG.forEach((entry) => {
                 const name = `${B2B_NAME_PREFIX}${entry.label}`;
                 if (existingKeys.includes(frozenNameKey(name))) return;
+                if (auto && alreadySeeded.includes(b2bProductId(entry.label))) return;
                 const source = findB2BSourceProduct(entry.label);
                 if (!source) { missing.push(entry.label); return; }
                 plan.push({
@@ -10612,7 +10622,7 @@ const renderOrderHistory = (history) => {
                     });
                 });
                 await batch.commit();
-                if (auto) localStorage.setItem('solo.b2bSeeded', '1');
+                if (auto) localStorage.setItem('solo.b2bSeededIds', JSON.stringify([...new Set([...alreadySeeded, ...plan.map((item) => item.id)])]));
                 logActivity('Produits', 'Création', `Panuozzo B2B chargés · ${plan.length} produit(s)`);
                 showToast(`${plan.length} produit(s) B2B créé(s)${missing.length ? ` · introuvable : ${missing.join(', ')}` : ''}.`);
             } catch (error) {
@@ -10627,8 +10637,12 @@ const renderOrderHistory = (history) => {
             clearTimeout(b2bAutoSeedTimer);
             b2bAutoSeedTimer = setTimeout(() => {
                 if (b2bAutoSeedTried || !isSuperadmin() || !allProducts.length || !allIngredients.length) return;
-                if (allProducts.some((product) => product.type === 'B2B')) return;
-                if (localStorage.getItem('solo.b2bSeeded') === '1') return;
+                // Crée seulement les produits B2B manquants (jamais ceux déjà créés puis supprimés par l'utilisateur).
+                const existingKeys = allProducts.filter((product) => product.type === 'B2B').map((product) => frozenNameKey(product.name));
+                const seededIds = readB2BSeededIds();
+                const hasMissing = B2B_CATALOG.some((entry) =>
+                    !existingKeys.includes(frozenNameKey(`${B2B_NAME_PREFIX}${entry.label}`)) && !seededIds.includes(b2bProductId(entry.label)));
+                if (!hasMissing) return;
                 b2bAutoSeedTried = true;
                 seedB2BProducts({ auto: true });
             }, 3500);
