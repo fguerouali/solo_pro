@@ -962,6 +962,12 @@
                         <p id="kpi-total-panuozzo" class="kpi-value text-gray-900 mt-1">0</p>
                     </div>
                     <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Ventes B2B</h3>
+                        <p id="kpi-b2b-sales" class="kpi-value text-gray-900 mt-1">0.00 Mad</p>
+                        <p id="kpi-b2b-count" class="text-xs text-gray-400 mt-1">0 pièce · 0 vente</p>
+                        <p class="text-xs text-gray-400">Prix HT</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-lg text-center">
                         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Pizzas Vendues</h3>
                         <p id="kpi-total-pizzas" class="kpi-value text-gray-900 mt-1">0</p>
                         <p id="kpi-pizzas-predicted" class="text-xs text-gray-400 mt-1">Prévues …</p>
@@ -1243,7 +1249,7 @@
                                 <option value="Pizza">Pizza</option>
                                 <option value="Panuozzo">Panuozzo</option>
                                 <option value="Dessert">Dessert</option>
-                                <option value="Boisson">Boisson</option><option value="Surgelé">Surgelé</option>
+                                <option value="Boisson">Boisson</option><option value="Surgelé">Surgelé</option><option value="B2B">B2B (TVA 20 %)</option>
                                 <option value="Autre">Autre</option>
                             </select>
                         </div>
@@ -2190,7 +2196,7 @@
                         <option value="Pizza">Pizza</option>
                         <option value="Panuozzo">Panuozzo</option>
                         <option value="Dessert">Dessert</option>
-                        <option value="Boisson">Boisson</option><option value="Surgelé">Surgelé</option>
+                        <option value="Boisson">Boisson</option><option value="Surgelé">Surgelé</option><option value="B2B">B2B (TVA 20 %)</option>
                         <option value="Autre">Autre</option>
                     </select>
                 </div>
@@ -2230,7 +2236,7 @@
                         <input type="number" id="product-labor-cost" min="0" step="0.01" placeholder="0.00" class="mt-1 w-full input-style">
                     </div>
                 </div>
-                <p class="text-xs text-gray-500 mt-2">La TVA est de 10 % du prix TTC (20 % pour le type Surgelé). Laisse vide si ce produit n'a pas d'emballage ou de main-d'œuvre.</p>
+                <p class="text-xs text-gray-500 mt-2">La TVA est de 10 % du prix TTC (20 % pour le type Surgelé). Type B2B : 20 % de TVA, saisis le prix TTC (prix HT B2B × 1,2). Laisse vide si ce produit n'a pas d'emballage ou de main-d'œuvre.</p>
                 <div id="product-price-preview" class="mt-4"></div>
 
                 <div class="mt-6 flex justify-end space-x-3"><button type="button" class="btn-secondary" id="cancel-product">Annuler</button><button type="submit" class="btn-primary">Sauvegarder Produit</button></div>
@@ -3258,7 +3264,7 @@ let allDailyPayments = [];
                 allProducts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allProducts.sort((a,b) => a.name.localeCompare(b.name));
                 invalidateLookupCaches();
-                if (!snapshot.metadata?.fromCache) window.__scheduleFrozenAutoSeed?.();
+                if (!snapshot.metadata?.fromCache) { window.__scheduleFrozenAutoSeed?.(); window.__scheduleB2BAutoSeed?.(); }
                 markDirty('products', 'kpis', 'ingredients');
             });
             trackedSnapshot('orders', ordersCol, snapshot => {
@@ -4552,6 +4558,10 @@ let allDailyPayments = [];
 
         const hasLivraisonSplit = (payment) =>
             payment?.notesLivraisonGlovo != null || payment?.notesLivraisonFoodwebsite != null;
+
+        // Ventes B2B saisies à la main (hors LaCaisse) : canal dédié, hors tickets / panier moyen / midi-soir.
+        const B2B_SALES_CHANNEL = 'B2B';
+        const isB2BOrder = (order) => String(order?.salesChannel || '').trim().toLowerCase() === 'b2b';
 
         const classifyLivraisonChannel = (salesChannel) => {
             const ch = String(salesChannel || '')
@@ -6083,11 +6093,12 @@ let allDailyPayments = [];
 
         // --- Info-bulles explicatives des KPI ---
         const KPI_TOOLTIPS = {
-            'kpi-total-sales': "Total des ventes TTC de la période (tickets importés de LaCaisse). Le montant HT est affiché dessous : TTC ÷ (1 + TVA du produit : 10 %, 20 % pour les surgelés).",
+            'kpi-total-sales': "Total des ventes TTC de la période (tickets importés de LaCaisse). Les ventes B2B (prix HT) sont incluses. Le montant HT est affiché dessous : TTC ÷ (1 + TVA du produit : 10 %, 20 % pour les surgelés).",
             'kpi-sales-midi': "Nombre de tickets encaissés avant 17h (heure de Casablanca).",
             'kpi-sales-soir': "Nombre de tickets encaissés à partir de 17h (heure de Casablanca).",
-            'kpi-total-orders': "Nombre total de tickets (ventes) sur la période.",
+            'kpi-total-orders': "Nombre de tickets (ventes) sur la période, hors ventes B2B.",
             'kpi-total-panuozzo': "Quantité de produits de type Panuozzo vendus sur la période.",
+            'kpi-b2b-sales': "Ventes B2B (produits de type B2B saisis dans Ventes, TVA 20 %) = somme prix × quantité, affichée HT. Elles comptent dans le CA, le food cost et le résultat, mais pas dans les tickets, le panier moyen, midi/soir, les canaux ni « Panuozzo vendus ».",
             'kpi-total-pizzas': "Quantité de produits de type Pizza vendus (les surgelés « pronto_ » ne sont pas comptés). « Prévues » = estimation de la prévision.",
             'kpi-avg-order-value': "Panier moyen = ventes TTC ÷ nombre de tickets.",
             'kpi-sales-sur-place': "Notes sur place déclarées dans Finance. % = part des ventes TTC de la période.",
@@ -6450,20 +6461,34 @@ let allDailyPayments = [];
                 return hour === 24 ? 0 : hour;
             };
 
+            let b2bTicketSales = 0;
+            let b2bTickets = 0;
+            let b2bSales = 0;
+            let b2bPieces = 0;
             filteredOrders.forEach(order => {
                 totalSales += order.totalPrice;
-                const serviceHour = casablancaHour(order.saleDate || order.createdAt);
-                if (serviceHour != null && serviceHour < 17) ordersMidi += 1;
-                else ordersSoir += 1;
-                const activityChannel = classifyActivityChannel(order.salesChannel);
-                if (activityChannel === 'surplace') ordersSurPlace += 1;
-                else if (activityChannel === 'emporter') ordersEmporter += 1;
-                else if (activityChannel === 'glovo') ordersGlovo += 1;
-                else if (activityChannel === 'foodwebsite') ordersFoodwebsite += 1;
+                if (isB2BOrder(order)) {
+                    // Vente B2B : comptée dans le CA et le food cost, mais pas dans les tickets / services / canaux.
+                    b2bTickets += 1;
+                    b2bTicketSales += Number(order.totalPrice) || 0;
+                } else {
+                    const serviceHour = casablancaHour(order.saleDate || order.createdAt);
+                    if (serviceHour != null && serviceHour < 17) ordersMidi += 1;
+                    else ordersSoir += 1;
+                    const activityChannel = classifyActivityChannel(order.salesChannel);
+                    if (activityChannel === 'surplace') ordersSurPlace += 1;
+                    else if (activityChannel === 'emporter') ordersEmporter += 1;
+                    else if (activityChannel === 'glovo') ordersGlovo += 1;
+                    else if (activityChannel === 'foodwebsite') ordersFoodwebsite += 1;
+                }
                 (order.items || []).forEach(item => {
                     const product = productById.get(item.id);
                     if (!product) return;
                     totalCogs += getCachedProductCost(product, ingredientById) * item.quantity;
+                    if (product.type === 'B2B') {
+                        b2bPieces += item.quantity;
+                        b2bSales += (item.quantity * item.price) / (1 + productVatRate('B2B'));
+                    }
                     if (product.type === 'Pizza') totalPizzasSold += item.quantity;
                     if (product.type === 'Panuozzo') totalPanuozzoSold += item.quantity;
                     if (topBuckets[product.type]) {
@@ -6476,7 +6501,7 @@ let allDailyPayments = [];
                 });
             });
 
-            const totalOrders = filteredOrders.length;
+            const totalOrders = filteredOrders.length - b2bTickets;
 // Résultat : CA HT, food cost théorique/réel, marges, EBITDA et bénéfice net (voir computeProfitability)
 const fin = computeProfitability({
     orders: filteredOrders,
@@ -6488,10 +6513,11 @@ const fin = computeProfitability({
 });
 
 // Panier Moyen (Mad)
-const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
+const retailSales = totalSales - b2bTicketSales;
+const avgOrderValue = totalOrders > 0 ? retailSales / totalOrders : 0;
 
-// Parts du CA TTC (répartition par canal) et ratios de rentabilité sur CA HT (N/A si CA nul)
-const pctOfSales = (value) => totalSales > 0 ? `${((value / totalSales) * 100).toFixed(1)} %` : '0 %';
+// Parts du CA TTC hors B2B (répartition par canal) et ratios de rentabilité sur CA HT (N/A si CA nul)
+const pctOfSales = (value) => retailSales > 0 ? `${((value / retailSales) * 100).toFixed(1)} %` : '0 %';
 const pctOfSalesHt = (value) => formatRatioOfSalesHt(value, fin.salesHt);
 const totalPayroll = fin.lines.payroll;
 const operatingCharges = fin.lines.operating;
@@ -6515,6 +6541,8 @@ const operatingCharges = fin.lines.operating;
             document.getElementById('kpi-total-orders').textContent = formatKpiInteger(totalOrders);
             document.getElementById('kpi-total-pizzas').textContent = formatKpiInteger(totalPizzasSold);
             document.getElementById('kpi-total-panuozzo').textContent = formatKpiInteger(totalPanuozzoSold);
+            document.getElementById('kpi-b2b-sales').textContent = formatKpiMoney(b2bSales);
+            document.getElementById('kpi-b2b-count').textContent = `${formatKpiInteger(b2bPieces)} pièce${b2bPieces > 1 ? 's' : ''} · ${formatKpiInteger(b2bTickets)} vente${b2bTickets > 1 ? 's' : ''}`;
             const formatSalesCount = (value) => `${formatKpiInteger(value)} vente${Number(value) > 1 ? 's' : ''}`;
             document.getElementById('kpi-sales-sur-place').textContent = formatKpiMoney(salesSurPlace);
             document.getElementById('kpi-sales-sur-place-rate').textContent = pctOfSales(salesSurPlace);
@@ -6613,6 +6641,7 @@ const operatingCharges = fin.lines.operating;
             const oldest = new Date();
             oldest.setDate(oldest.getDate() - 370);
             (orderHistory || []).forEach(order => {
+                if (isB2BOrder(order)) return;
                 const date = toDate(order.saleDate || order.createdAt);
                 if (!date || date < oldest) return;
                 const key = aiLocalDateKey(date);
@@ -9693,8 +9722,9 @@ const operatingCharges = fin.lines.operating;
 
         const PRODUCT_VAT_RATE = 0.10;
         const FROZEN_PRODUCT_VAT_RATE = 0.20;
-        // Les produits surgelés revendus sont à 20 % de TVA, les autres produits à 10 %.
-        const productVatRate = (type) => (type === 'Surgelé' ? FROZEN_PRODUCT_VAT_RATE : PRODUCT_VAT_RATE);
+        const B2B_PRODUCT_VAT_RATE = 0.20;
+        // Les produits surgelés revendus sont à 20 % de TVA, les autres produits à 10 %. Le type B2B (revente aux professionnels) est aussi à 20 %.
+        const productVatRate = (type) => (type === 'Surgelé' ? FROZEN_PRODUCT_VAT_RATE : (type === 'B2B' ? B2B_PRODUCT_VAT_RATE : PRODUCT_VAT_RATE));
         const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
         const productPriceBreakdown = (priceTtc, materials, packaging, labor, vatRate = PRODUCT_VAT_RATE) => {
@@ -9769,7 +9799,7 @@ const operatingCharges = fin.lines.operating;
 
         const previewProductMaterials = () => {
             const type = document.getElementById('product-type')?.value || '';
-            const hasRecipe = ['Pizza', 'Panuozzo', 'Dessert', 'Entrée', 'Surgelé'].includes(type);
+            const hasRecipe = ['Pizza', 'Panuozzo', 'Dessert', 'Entrée', 'Surgelé', 'B2B'].includes(type);
             if (hasRecipe) {
                 return currentRecipe.reduce((total, recipeItem) => {
                     const ingredient = allIngredients.find((item) => item.id === recipeItem.id);
@@ -10386,7 +10416,7 @@ const renderOrderHistory = (history) => {
         // --- PRODUITS ---
         const populateIngredientSelects = () => {  const recipeSelect = document.getElementById('recipe-ingredient-select');  const linkedSelect = document.getElementById('linked-ingredient-select');  const poSelect = document.getElementById('po-ingredient-select'); const lossIngredientSelect = document.getElementById('loss-ingredient-select'); const options = allIngredients.map(ing => `<option value="${ing.id}">${ing.name} (${ing.unit})</option>`).join('');  recipeSelect.innerHTML = `<option value="">Choisir...</option>${options}`;  linkedSelect.innerHTML = `<option value="">Choisir...</option>${options}`; poSelect.innerHTML = `<option value="">Choisir...</option>${options}`; lossIngredientSelect.innerHTML = `<option value="">Choisir...</option>${options}`};
         const syncProductTypeSections = (productType) => {
-            const hasRecipe = ['Pizza', 'Panuozzo', 'Dessert', 'Entrée', 'Surgelé'].includes(productType);
+            const hasRecipe = ['Pizza', 'Panuozzo', 'Dessert', 'Entrée', 'Surgelé', 'B2B'].includes(productType);
             document.getElementById('recipe-section').classList.toggle('hidden', !hasRecipe);
             document.getElementById('linked-ingredient-section').classList.toggle('hidden', hasRecipe);
         };
@@ -10514,6 +10544,96 @@ const renderOrderHistory = (history) => {
             }, 2500);
         };
         window.__scheduleFrozenAutoSeed = scheduleFrozenAutoSeed;
+
+        // --- Panuozzo B2B (type B2B, TVA 20 %) : prix HT du tarif professionnel → prix TTC = HT × 1,2, même recette que le panuozzo équivalent ---
+        const B2B_NAME_PREFIX = 'b2b_';
+        const B2B_CATALOG = [
+            { label: 'Panuozzo Bresaola', ht: 47.35 },
+            { label: 'Panuozzo Tonno & oignons confits', ht: 32.29 },
+            { label: 'Panuozzo Dolce Parma', ht: 45.82 },
+            { label: 'Panuozzo Tricolore Végé', ht: 35.06 }
+        ];
+        const b2bTokens = (value) => new Set(
+            frozenNameKey(value).split(' ')
+                .filter((token) => token && !['panuozzo', 'panuozzi', 'al', 'alla', 'di', 'e', 'et', 'aux', 'au', 'de', 'la', 'le', 'les', 'oignons', 'oignon'].includes(token))
+                .map((token) => token.replace(/s$/, ''))
+        );
+        const findB2BSourceProduct = (label) => {
+            const wanted = b2bTokens(label);
+            let best = null;
+            allProducts
+                .filter((product) => product.type === 'Panuozzo' && Array.isArray(product.recipe) && product.recipe.length > 0)
+                .forEach((product) => {
+                    const tokens = b2bTokens(product.name);
+                    const common = [...wanted].filter((token) => tokens.has(token)).length;
+                    if (common === 0 || common < Math.min(wanted.size, tokens.size)) return;
+                    const score = common / new Set([...wanted, ...tokens]).size;
+                    if (!best || score > best.score) best = { product, score };
+                });
+            return best?.product || null;
+        };
+        const b2bProductId = (label) => `b2b-${frozenNameKey(label).replace(/ /g, '-')}`;
+        const seedB2BProducts = async (options = {}) => {
+            const auto = options.auto === true;
+            if (!isSuperadmin()) return auto ? undefined : showToast('Accès refusé.');
+            if (!productsCol) return;
+            const existingKeys = allProducts.filter((product) => product.type === 'B2B').map((product) => frozenNameKey(product.name));
+            const plan = [];
+            const missing = [];
+            B2B_CATALOG.forEach((entry) => {
+                const name = `${B2B_NAME_PREFIX}${entry.label}`;
+                if (existingKeys.includes(frozenNameKey(name))) return;
+                const source = findB2BSourceProduct(entry.label);
+                if (!source) { missing.push(entry.label); return; }
+                plan.push({
+                    id: b2bProductId(entry.label),
+                    name,
+                    source,
+                    price: roundMoney(entry.ht * (1 + B2B_PRODUCT_VAT_RATE)),
+                    recipe: source.recipe.map((item) => ({ ...item }))
+                });
+            });
+            if (plan.length === 0) {
+                if (missing.length) showToast(`Panuozzo B2B non créés : panuozzo équivalent introuvable (${missing.join(', ')}).`);
+                return;
+            }
+            try {
+                const batch = writeBatch(db);
+                plan.forEach((item) => {
+                    // Identifiant fixe : jamais de doublon, même si deux appareils chargent en même temps.
+                    batch.set(doc(productsCol, item.id), {
+                        name: item.name,
+                        price: item.price,
+                        type: 'B2B',
+                        recipe: item.recipe,
+                        packagingCost: Number(item.source.packagingCost) || 0,
+                        laborCost: Number(item.source.laborCost) || 0,
+                        createdAt: serverTimestamp()
+                    });
+                });
+                await batch.commit();
+                if (auto) localStorage.setItem('solo.b2bSeeded', '1');
+                logActivity('Produits', 'Création', `Panuozzo B2B chargés · ${plan.length} produit(s)`);
+                showToast(`${plan.length} produit(s) B2B créé(s)${missing.length ? ` · introuvable : ${missing.join(', ')}` : ''}.`);
+            } catch (error) {
+                console.error(error);
+                showToast('Erreur lors du chargement des produits B2B.');
+            }
+        };
+        // Chargement automatique, une seule fois : tant qu'aucun produit B2B n'existe, le super admin les crée à l'ouverture.
+        let b2bAutoSeedTimer = null;
+        let b2bAutoSeedTried = false;
+        const scheduleB2BAutoSeed = () => {
+            clearTimeout(b2bAutoSeedTimer);
+            b2bAutoSeedTimer = setTimeout(() => {
+                if (b2bAutoSeedTried || !isSuperadmin() || !allProducts.length || !allIngredients.length) return;
+                if (allProducts.some((product) => product.type === 'B2B')) return;
+                if (localStorage.getItem('solo.b2bSeeded') === '1') return;
+                b2bAutoSeedTried = true;
+                seedB2BProducts({ auto: true });
+            }, 3500);
+        };
+        window.__scheduleB2BAutoSeed = scheduleB2BAutoSeed;
         ['product-price', 'product-packaging-cost', 'product-labor-cost', 'linked-ingredient-select', 'linked-ingredient-quantity'].forEach((id) => {
             document.getElementById(id)?.addEventListener('input', refreshProductPricePreview);
             document.getElementById(id)?.addEventListener('change', refreshProductPricePreview);
@@ -10587,7 +10707,7 @@ const renderOrderHistory = (history) => {
                 laborCost: Number.isFinite(laborRaw) && laborRaw > 0 ? roundMoney(laborRaw) : 0
             }; 
             
-            const hasRecipe = ['Pizza', 'Panuozzo', 'Dessert', 'Entrée', 'Surgelé'].includes(type);
+            const hasRecipe = ['Pizza', 'Panuozzo', 'Dessert', 'Entrée', 'Surgelé', 'B2B'].includes(type);
 
             if (hasRecipe) {
                 if (currentRecipe.length === 0) return showToast("La recette ne peut pas être vide pour ce type de produit.");
@@ -10768,11 +10888,14 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
             const saleDate = saleDateInput ? new Date(saleDateInput) : new Date();
             saleDate.setHours(12, 0, 0, 0); // Normalize to midday to avoid timezone issues
 
+            // Vente composée uniquement de produits de type B2B : canal « B2B » (exclue des tickets, panier moyen et services).
+            const isB2BSale = currentOrder.every(orderItem => allProducts.find(p => p.id === orderItem.id)?.type === 'B2B');
             batch.set(doc(ordersCol), { 
                 items: currentOrder, 
                 totalPrice: totalPrice, // Utilise le total de l'input
                 createdAt: serverTimestamp(),
-                saleDate: saleDate 
+                saleDate: saleDate,
+                ...(isB2BSale ? { salesChannel: B2B_SALES_CHANNEL } : {})
             }); 
             
             try { 
@@ -13311,7 +13434,7 @@ document.getElementById('api-import-form').addEventListener('submit', async (e) 
                     }; 
                     const data = { name: name.trim(), price: parseFloat(price), type: type.trim(), createdAt: serverTimestamp() }; 
                     
-                    if (['Pizza', 'Entrée', 'Dessert', 'Surgelé'].includes(data.type)) { // Recipe product
+                    if (['Pizza', 'Entrée', 'Dessert', 'Surgelé', 'B2B'].includes(data.type)) { // Recipe product
                          data.recipe = details.trim().replace(/"/g, '').split(';').map(part => { 
                              const [ingName, ingQty, ingUnit] = part.split(':'); 
                              if(!ingName || !ingQty || !ingUnit) throw new Error(`Format de recette incorrect pour ${name}`);
@@ -13423,7 +13546,7 @@ document.getElementById('api-import-form').addEventListener('submit', async (e) 
             let csv = "nom,prix,type,details\n"; 
             allProducts.forEach(p => { 
                 let d = ''; 
-                if (p.type === 'Pizza' || p.type === 'Panuozzo' || p.type === 'Entrée' || p.type === 'Dessert' || p.type === 'Surgelé') { 
+                if (p.type === 'Pizza' || p.type === 'Panuozzo' || p.type === 'Entrée' || p.type === 'Dessert' || p.type === 'Surgelé' || p.type === 'B2B') { 
                     if(p.recipe) d = `"${p.recipe.map(r => `${r.name}:${r.quantity}:${r.unit}`).join(';')}"`; 
                 } else { // Linked product
                     // *** MODIFIED: Export in new format "Article:Qty" ***
