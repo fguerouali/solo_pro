@@ -1661,7 +1661,7 @@
                 <p id="finance-kpi-cash" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
         </div>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm mt-3">
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-2 text-sm mt-3">
             <div class="bg-teal-50 p-3 rounded-lg">
                 <p class="text-xs text-teal-700">Livraison Foodwebsite</p>
                 <p id="finance-kpi-foodwebsite" class="font-semibold text-gray-900">0,00 Mad</p>
@@ -1670,13 +1670,9 @@
                 <p class="text-xs text-indigo-600">Lacaisse Pay</p>
                 <p id="finance-kpi-lacaisse-pay-channel" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
-            <div class="bg-orange-50 p-3 rounded-lg">
-                <p class="text-xs text-orange-600">Glovo ondemand</p>
+            <div class="bg-sky-50 p-3 rounded-lg col-span-2 md:col-span-1">
+                <p class="text-xs text-sky-700">Glovo ondemand livraison <span class="font-normal text-gray-400">(FW − Lacaisse Pay)</span></p>
                 <p id="finance-kpi-glovo-ondemand" class="font-semibold text-gray-900">0,00 Mad</p>
-            </div>
-            <div class="bg-sky-50 p-3 rounded-lg">
-                <p class="text-xs text-sky-700">Virement <span class="font-normal text-gray-400">(FW − Lacaisse Pay)</span></p>
-                <p id="finance-kpi-virement" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
         </div>
         <p id="finance-kpi-count" class="text-xs text-gray-400 mt-3">0 déclaration</p>
@@ -11368,7 +11364,6 @@ const renderFinanceAggregates = (payments) => {
     let kool = 0;
     let cash = 0;
     let foodwebsite = 0;
-    let glovoOndemand = 0;
     list.forEach((payment) => {
         totalSales += Number(payment.totalSales) || 0;
         tpe += Number(payment.tpeAmount) || 0;
@@ -11377,12 +11372,10 @@ const renderFinanceAggregates = (payments) => {
         lacaissePay += Number(payment.lacaissePayAmount) || 0;
         kool += Number(payment.koolAmount) || 0;
         cash += getFinanceCashRemainder(payment);
-        const livraison = getLivraisonNotesSplit(payment);
-        foodwebsite += livraison.foodwebsite;
-        glovoOndemand += livraison.glovo;
+        foodwebsite += getLivraisonNotesSplit(payment).foodwebsite;
     });
-    // Virement Foodwebsite = notes livraison Foodwebsite − Lacaisse Pay (paiement en ligne déjà encaissé).
-    const virement = foodwebsite - lacaissePay;
+    // Un seul KPI : Glovo ondemand livraison = Foodwebsite − Lacaisse Pay.
+    const glovoOndemand = foodwebsite - lacaissePay;
     const setText = (id, text) => {
         const el = document.getElementById(id);
         if (el) el.textContent = text;
@@ -11398,9 +11391,8 @@ const renderFinanceAggregates = (payments) => {
     setText('finance-kpi-foodwebsite', formatKpiMoney(foodwebsite));
     setText('finance-kpi-lacaisse-pay-channel', formatKpiMoney(lacaissePay));
     setText('finance-kpi-glovo-ondemand', formatKpiMoney(glovoOndemand));
-    setText('finance-kpi-virement', formatKpiMoney(virement));
-    const virementEl = document.getElementById('finance-kpi-virement');
-    if (virementEl) virementEl.className = `font-semibold ${virement < 0 ? 'text-red-600' : 'text-gray-900'}`;
+    const ondemandEl = document.getElementById('finance-kpi-glovo-ondemand');
+    if (ondemandEl) ondemandEl.className = `font-semibold ${glovoOndemand < 0 ? 'text-red-600' : 'text-gray-900'}`;
     setText('finance-kpi-count', `${list.length} déclaration${list.length > 1 ? 's' : ''}`);
 };
 
