@@ -1634,44 +1634,47 @@
                 <button type="button" id="finance-filter-reset" class="text-gray-500 hover:text-gray-800 text-sm font-medium py-1.5">Réinitialiser</button>
             </div>
         </div>
-        <p id="finance-kpi-total-sales" class="text-lg font-semibold text-gray-900 mb-3">Total ventes : 0,00 Mad</p>
+        <p class="text-lg font-semibold text-gray-900 mb-3">
+            <span id="finance-kpi-total-sales">Total ventes : 0,00 Mad</span>
+            <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Somme des « Total ventes » des déclarations de la période filtrée.">?</span>
+        </p>
         <div class="grid grid-cols-2 md:grid-cols-3 gap-2 text-sm">
             <div class="bg-blue-50 p-3 rounded-lg">
-                <p class="text-xs text-blue-600">TPE</p>
+                <p class="text-xs text-blue-600">TPE <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Somme des encaissements TPE déclarés sur la période.">?</span></p>
                 <p id="finance-kpi-tpe" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
             <div class="bg-purple-50 p-3 rounded-lg">
-                <p class="text-xs text-purple-600">Glovo Card</p>
+                <p class="text-xs text-purple-600">Glovo Card <span class="kpi-info" id="finance-tip-glovo-card" tabindex="0" role="note" aria-label="Explication" data-tip="Glovo Card déclaré − Glovo ondemand livraison (Foodwebsite − Lacaisse Pay).">?</span></p>
                 <p id="finance-kpi-glovo-card" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
             <div class="bg-orange-50 p-3 rounded-lg">
-                <p class="text-xs text-orange-600">Glovo Espèces</p>
+                <p class="text-xs text-orange-600">Glovo Espèces <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Somme des « Glovo Espèces » déclarés sur la période.">?</span></p>
                 <p id="finance-kpi-glovo-cash" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
             <div class="bg-indigo-50 p-3 rounded-lg">
-                <p class="text-xs text-indigo-600">Lacaisse Pay</p>
+                <p class="text-xs text-indigo-600">Lacaisse Pay <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Somme des paiements Lacaisse Pay déclarés sur la période.">?</span></p>
                 <p id="finance-kpi-lacaisse-pay" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
             <div class="bg-pink-50 p-3 rounded-lg">
-                <p class="text-xs text-pink-600">Koool Card</p>
+                <p class="text-xs text-pink-600">Koool Card <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Somme des paiements Koool Card déclarés sur la période.">?</span></p>
                 <p id="finance-kpi-kool" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
             <div class="bg-green-50 p-3 rounded-lg col-span-2 md:col-span-1">
-                <p class="text-xs text-green-600">Espèces (dont Glovo Espèces)</p>
+                <p class="text-xs text-green-600">Espèces (dont Glovo Espèces) <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Total ventes − TPE − Glovo Card (déclaré brut) − Lacaisse Pay − Koool Card. Inclut les Glovo Espèces.">?</span></p>
                 <p id="finance-kpi-cash" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
         </div>
         <div class="grid grid-cols-2 md:grid-cols-3 gap-2 text-sm mt-3">
             <div class="bg-teal-50 p-3 rounded-lg">
-                <p class="text-xs text-teal-700">Livraison Foodwebsite</p>
+                <p class="text-xs text-teal-700">Livraison Foodwebsite <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Somme des notes « Livraison Foodwebsite » des déclarations de la période.">?</span></p>
                 <p id="finance-kpi-foodwebsite" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
             <div class="bg-indigo-50 p-3 rounded-lg">
-                <p class="text-xs text-indigo-600">Lacaisse Pay</p>
+                <p class="text-xs text-indigo-600">Lacaisse Pay <span class="kpi-info" tabindex="0" role="note" aria-label="Explication" data-tip="Même montant Lacaisse Pay que ci-dessus, repris ici pour le calcul Glovo ondemand.">?</span></p>
                 <p id="finance-kpi-lacaisse-pay-channel" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
             <div class="bg-sky-50 p-3 rounded-lg col-span-2 md:col-span-1">
-                <p class="text-xs text-sky-700">Glovo ondemand livraison <span class="font-normal text-gray-400">(FW − Lacaisse Pay)</span></p>
+                <p class="text-xs text-sky-700">Glovo ondemand livraison <span class="kpi-info" id="finance-tip-glovo-ondemand" tabindex="0" role="note" aria-label="Explication" data-tip="Livraison Foodwebsite − Lacaisse Pay. Ce montant est aussi retiré du KPI Glovo Card.">?</span></p>
                 <p id="finance-kpi-glovo-ondemand" class="font-semibold text-gray-900">0,00 Mad</p>
             </div>
         </div>
@@ -11374,8 +11377,9 @@ const renderFinanceAggregates = (payments) => {
         cash += getFinanceCashRemainder(payment);
         foodwebsite += getLivraisonNotesSplit(payment).foodwebsite;
     });
-    // Un seul KPI : Glovo ondemand livraison = Foodwebsite − Lacaisse Pay.
+    // Glovo ondemand livraison = Foodwebsite − Lacaisse Pay ; ce montant est retiré du KPI Glovo Card.
     const glovoOndemand = foodwebsite - lacaissePay;
+    const glovoCardNet = glovoCard - glovoOndemand;
     const setText = (id, text) => {
         const el = document.getElementById(id);
         if (el) el.textContent = text;
@@ -11383,7 +11387,7 @@ const renderFinanceAggregates = (payments) => {
     setText('finance-filter-label', financeFilterState.label);
     setText('finance-kpi-total-sales', `Total ventes : ${formatKpiMoney(totalSales)}`);
     setText('finance-kpi-tpe', formatKpiMoney(tpe));
-    setText('finance-kpi-glovo-card', formatKpiMoney(glovoCard));
+    setText('finance-kpi-glovo-card', formatKpiMoney(glovoCardNet));
     setText('finance-kpi-glovo-cash', formatKpiMoney(glovoCash));
     setText('finance-kpi-lacaisse-pay', formatKpiMoney(lacaissePay));
     setText('finance-kpi-kool', formatKpiMoney(kool));
@@ -11393,6 +11397,16 @@ const renderFinanceAggregates = (payments) => {
     setText('finance-kpi-glovo-ondemand', formatKpiMoney(glovoOndemand));
     const ondemandEl = document.getElementById('finance-kpi-glovo-ondemand');
     if (ondemandEl) ondemandEl.className = `font-semibold ${glovoOndemand < 0 ? 'text-red-600' : 'text-gray-900'}`;
+    const tipCard = document.getElementById('finance-tip-glovo-card');
+    if (tipCard) {
+        tipCard.setAttribute('data-tip',
+            `Glovo Card déclaré (${formatKpiMoney(glovoCard)}) − Glovo ondemand livraison (${formatKpiMoney(glovoOndemand)}) = ${formatKpiMoney(glovoCardNet)}.`);
+    }
+    const tipOndemand = document.getElementById('finance-tip-glovo-ondemand');
+    if (tipOndemand) {
+        tipOndemand.setAttribute('data-tip',
+            `Livraison Foodwebsite (${formatKpiMoney(foodwebsite)}) − Lacaisse Pay (${formatKpiMoney(lacaissePay)}) = ${formatKpiMoney(glovoOndemand)}. Ce montant est retiré du KPI Glovo Card.`);
+    }
     setText('finance-kpi-count', `${list.length} déclaration${list.length > 1 ? 's' : ''}`);
 };
 
