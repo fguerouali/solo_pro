@@ -1614,6 +1614,56 @@
 </div>
 <!-- ONGLET FINANCE -->
 <div id="finance-content" class="tab-content">
+    <!-- Filtre période + KPI agrégés -->
+    <div class="bg-white p-5 rounded-2xl shadow-lg mb-8">
+        <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+            <div>
+                <h2 class="text-2xl font-semibold text-gray-800">Synthèse Finance</h2>
+                <p id="finance-filter-label" class="text-sm text-gray-500 mt-1">Période : ce mois</p>
+            </div>
+            <div class="flex flex-wrap items-end gap-2">
+                <div>
+                    <label for="finance-start-date" class="block text-xs font-medium text-gray-600 mb-1">Du</label>
+                    <input type="date" id="finance-start-date" class="input-style p-1.5 text-sm">
+                </div>
+                <div>
+                    <label for="finance-end-date" class="block text-xs font-medium text-gray-600 mb-1">Au</label>
+                    <input type="date" id="finance-end-date" class="input-style p-1.5 text-sm">
+                </div>
+                <button type="button" id="finance-filter-apply" class="btn-primary py-1.5 px-3 text-sm">Appliquer</button>
+                <button type="button" id="finance-filter-reset" class="text-gray-500 hover:text-gray-800 text-sm font-medium py-1.5">Réinitialiser</button>
+            </div>
+        </div>
+        <p id="finance-kpi-total-sales" class="text-lg font-semibold text-gray-900 mb-3">Total ventes : 0,00 Mad</p>
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-2 text-sm">
+            <div class="bg-blue-50 p-3 rounded-lg">
+                <p class="text-xs text-blue-600">TPE</p>
+                <p id="finance-kpi-tpe" class="font-semibold text-gray-900">0,00 Mad</p>
+            </div>
+            <div class="bg-purple-50 p-3 rounded-lg">
+                <p class="text-xs text-purple-600">Glovo Card</p>
+                <p id="finance-kpi-glovo-card" class="font-semibold text-gray-900">0,00 Mad</p>
+            </div>
+            <div class="bg-orange-50 p-3 rounded-lg">
+                <p class="text-xs text-orange-600">Glovo Espèces</p>
+                <p id="finance-kpi-glovo-cash" class="font-semibold text-gray-900">0,00 Mad</p>
+            </div>
+            <div class="bg-indigo-50 p-3 rounded-lg">
+                <p class="text-xs text-indigo-600">Lacaisse Pay</p>
+                <p id="finance-kpi-lacaisse-pay" class="font-semibold text-gray-900">0,00 Mad</p>
+            </div>
+            <div class="bg-pink-50 p-3 rounded-lg">
+                <p class="text-xs text-pink-600">Koool Card</p>
+                <p id="finance-kpi-kool" class="font-semibold text-gray-900">0,00 Mad</p>
+            </div>
+            <div class="bg-green-50 p-3 rounded-lg col-span-2 md:col-span-1">
+                <p class="text-xs text-green-600">Espèces (dont Glovo Espèces)</p>
+                <p id="finance-kpi-cash" class="font-semibold text-gray-900">0,00 Mad</p>
+            </div>
+        </div>
+        <p id="finance-kpi-count" class="text-xs text-gray-400 mt-3">0 déclaration</p>
+    </div>
+
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
         
         <!-- Section Déclaration Journalière -->
@@ -11244,6 +11294,85 @@ const renderSalaryPaymentsHistory = () => {
 // === SECTION FINANCE ===
 // ======================
 
+// Filtre période de la synthèse Finance (défaut = mois en cours).
+let financeFilterState = { startDate: null, endDate: null, label: 'Période : ce mois' };
+
+const getFinanceMonthBounds = () => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+    return { start, end };
+};
+
+const formatFinancePeriodLabel = (start, end) => {
+    if (!start || !end) return 'Période : toutes les déclarations';
+    const fmt = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    return `Période : ${fmt(start)} → ${fmt(end)}`;
+};
+
+const setFinanceFilterState = (startDate, endDate, label) => {
+    financeFilterState = {
+        startDate: startDate || null,
+        endDate: endDate || null,
+        label: label || formatFinancePeriodLabel(startDate, endDate)
+    };
+};
+
+const initFinanceFilterDefaults = () => {
+    const { start, end } = getFinanceMonthBounds();
+    setFinanceFilterState(start, end, formatFinancePeriodLabel(start, end));
+    const startEl = document.getElementById('finance-start-date');
+    const endEl = document.getElementById('finance-end-date');
+    const toInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (startEl) startEl.value = toInput(start);
+    if (endEl) endEl.value = toInput(end);
+    const exportStart = document.getElementById('export-start-date');
+    const exportEnd = document.getElementById('export-end-date');
+    if (exportStart && !exportStart.value) exportStart.value = toInput(start);
+    if (exportEnd && !exportEnd.value) exportEnd.value = toInput(end);
+};
+
+const getFilteredDailyPayments = () => {
+    const { startDate, endDate } = financeFilterState;
+    if (!startDate || !endDate) return allDailyPayments.slice();
+    return allDailyPayments.filter((payment) => isWithinDateRange(payment.date, startDate, endDate));
+};
+
+const renderFinanceAggregates = (payments) => {
+    const list = payments || getFilteredDailyPayments();
+    let totalSales = 0;
+    let tpe = 0;
+    let glovoCard = 0;
+    let glovoCash = 0;
+    let lacaissePay = 0;
+    let kool = 0;
+    let cash = 0;
+    list.forEach((payment) => {
+        totalSales += Number(payment.totalSales) || 0;
+        tpe += Number(payment.tpeAmount) || 0;
+        glovoCard += Number(payment.glovoAmount) || 0;
+        glovoCash += Number(payment.glovoCashAmount) || 0;
+        lacaissePay += Number(payment.lacaissePayAmount) || 0;
+        kool += Number(payment.koolAmount) || 0;
+        cash += getFinanceCashRemainder(payment);
+    });
+    const setText = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    };
+    setText('finance-filter-label', financeFilterState.label);
+    setText('finance-kpi-total-sales', `Total ventes : ${formatKpiMoney(totalSales)}`);
+    setText('finance-kpi-tpe', formatKpiMoney(tpe));
+    setText('finance-kpi-glovo-card', formatKpiMoney(glovoCard));
+    setText('finance-kpi-glovo-cash', formatKpiMoney(glovoCash));
+    setText('finance-kpi-lacaisse-pay', formatKpiMoney(lacaissePay));
+    setText('finance-kpi-kool', formatKpiMoney(kool));
+    setText('finance-kpi-cash', formatKpiMoney(cash));
+    setText('finance-kpi-count', `${list.length} déclaration${list.length > 1 ? 's' : ''}`);
+};
+
 const setFinanceFieldValue = (id, value) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -11403,15 +11532,25 @@ const updateDailyPaymentCalculations = () => {
         expectedCash < 0 ? 'font-bold text-red-600 text-lg' : 'font-bold text-green-600 text-lg';
 };
 
-// Render l'historique des déclarations
+// Render l'historique des déclarations (filtré par la période Finance)
 const renderDailyPayments = () => {
     const container = document.getElementById('daily-payments-list');
     const placeholder = document.getElementById('daily-payments-placeholder');
     container.innerHTML = '';
-    const page = getPaginatedSlice('dailyPayments', allDailyPayments);
+    const filtered = getFilteredDailyPayments();
+    renderFinanceAggregates(filtered);
+    const page = getPaginatedSlice('dailyPayments', filtered);
     
     if (page.total === 0) {
-        container.appendChild(placeholder);
+        if (placeholder) {
+            const p = placeholder.querySelector('p');
+            if (p) {
+                p.textContent = allDailyPayments.length === 0
+                    ? 'Aucune déclaration enregistrée.'
+                    : 'Aucune déclaration pour cette période.';
+            }
+            container.appendChild(placeholder);
+        }
         mountPaginationBar('daily-payments-list', 'dailyPayments', page, renderDailyPayments);
     } else {
         page.items.forEach(payment => {
@@ -11503,6 +11642,35 @@ const renderDailyPayments = () => {
 };
 
 // Event Listeners pour Finance
+initFinanceFilterDefaults();
+document.getElementById('finance-filter-apply')?.addEventListener('click', () => {
+    const startValue = document.getElementById('finance-start-date')?.value;
+    const endValue = document.getElementById('finance-end-date')?.value;
+    if (!startValue || !endValue) {
+        showToast('Choisis une date de début et une date de fin.');
+        return;
+    }
+    if (startValue > endValue) {
+        showToast('La date de début doit être avant la date de fin.');
+        return;
+    }
+    const start = new Date(startValue);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(endValue);
+    end.setHours(23, 59, 59, 999);
+    setFinanceFilterState(start, end, formatFinancePeriodLabel(start, end));
+    const exportStart = document.getElementById('export-start-date');
+    const exportEnd = document.getElementById('export-end-date');
+    if (exportStart) exportStart.value = startValue;
+    if (exportEnd) exportEnd.value = endValue;
+    if (listPagination.dailyPayments) listPagination.dailyPayments.page = 1;
+    renderDailyPayments();
+});
+document.getElementById('finance-filter-reset')?.addEventListener('click', () => {
+    initFinanceFilterDefaults();
+    if (listPagination.dailyPayments) listPagination.dailyPayments.page = 1;
+    renderDailyPayments();
+});
 document.getElementById('payment-date').addEventListener('change', () => {
     updateDailyPaymentCalculations();
     autofillFinanceFromJournal();
