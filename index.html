@@ -12304,6 +12304,7 @@ const renderB2bModule = () => {
                 <ul class="text-sm text-gray-600 mb-3 list-disc list-inside">${(order.items || []).map((i) => `<li>${i.quantity} × ${i.name}</li>`).join('')}</ul>
                 <div class="flex flex-wrap gap-2">
                     <button type="button" data-id="${order.id}" class="b2b-edit-order-btn btn-secondary py-1 px-2 text-xs"><i class="fas fa-pen mr-1"></i>Modifier</button>
+                    <button type="button" data-id="${order.id}" class="b2b-relaunch-order-btn btn-secondary py-1 px-2 text-xs"><i class="fas fa-redo mr-1"></i>Relancer</button>
                     <button type="button" data-id="${order.id}" class="b2b-print-bl-btn btn-secondary py-1 px-2 text-xs"><i class="fas fa-truck mr-1"></i>BL</button>
                     <button type="button" data-id="${order.id}" class="b2b-print-invoice-btn btn-secondary py-1 px-2 text-xs"><i class="fas fa-file-invoice mr-1"></i>Facture</button>
                     <button type="button" data-id="${order.id}" class="b2b-delete-order-btn text-red-500 py-1 px-2 text-xs"><i class="fas fa-trash-alt"></i></button>
@@ -12443,6 +12444,47 @@ const openB2bOrderEditor = (order) => {
     renderB2bOrderItemsDraft();
     const submitBtn = document.getElementById('b2b-order-submit-btn');
     if (submitBtn) submitBtn.textContent = order.stockDeducted ? 'Enregistrer (ajustement stock)' : 'Enregistrer';
+    openModal('b2b-order-modal');
+};
+
+const openB2bOrderRelaunch = (order) => {
+    if (!canWrite('b2b')) return showToast('Permission refusée.');
+    if (!order) return;
+    if (!allB2bClients.length) return showToast('Crée d\'abord un client B2B.');
+    document.getElementById('b2b-order-modal-title').textContent = `Relancer ${order.orderNumber || 'commande'}`;
+    document.getElementById('b2b-order-id').value = '';
+    document.getElementById('b2b-order-date').value = getTodayDateString();
+    document.getElementById('b2b-order-notes').value = order.orderNumber
+        ? `Relance de ${order.orderNumber}`
+        : (order.notes || '');
+    const clientSelect = document.getElementById('b2b-order-client');
+    clientSelect.innerHTML = allB2bClients.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+    clientSelect.value = order.clientId || '';
+    b2bOrderDraftItems = (order.items || []).map((item) => {
+        const product = allProducts.find((p) => p.id === item.productId);
+        const quantity = Number(item.quantity) || 0;
+        if (product && quantity > 0) {
+            const amounts = b2bLineAmounts(product, quantity);
+            return {
+                productId: product.id,
+                name: product.name,
+                type: product.type || item.type || 'B2B',
+                quantity,
+                unitHt: amounts.unitHt,
+                unitTtc: amounts.unitTtc,
+                vatRate: amounts.vatRate,
+                lineHt: amounts.lineHt,
+                lineVat: amounts.lineVat,
+                lineTtc: amounts.lineTtc
+            };
+        }
+        return { ...item };
+    }).filter((item) => (Number(item.quantity) || 0) > 0);
+    if (!b2bOrderDraftItems.length) return showToast('Aucun article à relancer.');
+    populateB2bOrderProducts();
+    renderB2bOrderItemsDraft();
+    const submitBtn = document.getElementById('b2b-order-submit-btn');
+    if (submitBtn) submitBtn.textContent = 'Enregistrer & déduire le stock';
     openModal('b2b-order-modal');
 };
 
@@ -12752,12 +12794,18 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
 
 document.getElementById('b2b-orders-list')?.addEventListener('click', async (e) => {
     const editBtn = e.target.closest('.b2b-edit-order-btn');
+    const relaunchBtn = e.target.closest('.b2b-relaunch-order-btn');
     const blBtn = e.target.closest('.b2b-print-bl-btn');
     const invBtn = e.target.closest('.b2b-print-invoice-btn');
     const delBtn = e.target.closest('.b2b-delete-order-btn');
     if (editBtn) {
         const order = allB2bOrders.find((o) => o.id === editBtn.dataset.id);
         if (order) openB2bOrderEditor(order);
+        return;
+    }
+    if (relaunchBtn) {
+        const order = allB2bOrders.find((o) => o.id === relaunchBtn.dataset.id);
+        if (order) openB2bOrderRelaunch(order);
         return;
     }
     if (blBtn) {
