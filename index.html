@@ -11655,18 +11655,11 @@ const escapeB2bHtml = (value) => String(value || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const b2bAddressHtml = (value) => escapeB2bHtml(value).replace(/\n/g, '<br>');
 
-const openB2bPrintWindow = (title, bodyHtml) => {
-    const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=1100');
-    if (!win) {
-        showToast('Autorise les pop-ups pour imprimer le document.');
-        return;
-    }
-    win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title>
-<style>
+const B2B_PRINT_STYLES = `
   @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; font-size: 12.5px; }
-  .sheet { max-width: 180mm; margin: 0 auto; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; font-size: 12.5px; background: #fff; }
+  .sheet { max-width: 180mm; margin: 0 auto; padding: 8px; }
   .logo { width: 118px; height: auto; display: block; }
   .title { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: 0.02em; margin: 22px 0 18px; }
   .meta { line-height: 1.55; margin-bottom: 18px; }
@@ -11686,12 +11679,95 @@ const openB2bPrintWindow = (title, bodyHtml) => {
   .stamp { position: relative; margin-top: 10px; min-height: 90px; }
   .stamp img { position: absolute; right: 0; bottom: 0; width: 165px; height: auto; }
   .actions { margin-top: 28px; }
-  @media print { .actions { display: none; } body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
-</style></head><body>
+  @media print {
+    .actions, .b2b-preview-chrome { display: none !important; }
+    body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  }
+`;
+
+const buildB2bPrintDocument = (title, bodyHtml) => `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title>
+<style>${B2B_PRINT_STYLES}</style></head><body>
 <div class="sheet">${bodyHtml}</div>
-<p class="actions"><button onclick="window.print()">Imprimer / PDF</button></p>
-</body></html>`);
-    win.document.close();
+<p class="actions"><button type="button" onclick="window.print()">Imprimer / PDF</button></p>
+</body></html>`;
+
+// Ouvre immédiatement (pendant le clic) : Chrome bloque sinon après un await.
+const openB2bPrintShell = () => {
+    const win = window.open('', '_blank', 'width=900,height=1100');
+    if (!win) return null;
+    try { win.opener = null; } catch (error) { /* ignore */ }
+    try {
+        win.document.open();
+        win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Préparation…</title></head>
+<body style="font-family:Arial,sans-serif;padding:40px;color:#444">Préparation du document…</body></html>`);
+        win.document.close();
+    } catch (error) {
+        console.error(error);
+    }
+    return win;
+};
+
+const writeB2bPrintWindow = (win, title, bodyHtml) => {
+    if (!win || win.closed) return false;
+    try {
+        win.document.open();
+        win.document.write(buildB2bPrintDocument(title, bodyHtml));
+        win.document.close();
+        win.focus();
+        return true;
+    } catch (error) {
+        console.error(error);
+        return false;
+    }
+};
+
+const ensureB2bPreviewModal = () => {
+    let modal = document.getElementById('b2b-print-preview-modal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'b2b-print-preview-modal';
+    modal.className = 'modal fixed z-30 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4';
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[92vh] flex flex-col">
+        <div class="b2b-preview-chrome flex items-center justify-between gap-3 p-4 border-b">
+          <h3 id="b2b-print-preview-title" class="text-lg font-semibold text-gray-800">Aperçu</h3>
+          <div class="flex gap-2">
+            <button type="button" id="b2b-print-preview-print" class="btn-primary py-1.5 px-3 text-sm"><i class="fas fa-print mr-1"></i>Imprimer / PDF</button>
+            <button type="button" id="b2b-print-preview-close" class="btn-secondary py-1.5 px-3 text-sm">Fermer</button>
+          </div>
+        </div>
+        <iframe id="b2b-print-preview-frame" title="Aperçu document B2B" class="w-full flex-1 min-h-[70vh] border-0 bg-white"></iframe>
+      </div>`;
+    document.body.appendChild(modal);
+    document.getElementById('b2b-print-preview-close')?.addEventListener('click', () => closeModal('b2b-print-preview-modal'));
+    document.getElementById('b2b-print-preview-print')?.addEventListener('click', () => {
+        const frame = document.getElementById('b2b-print-preview-frame');
+        frame?.contentWindow?.focus();
+        frame?.contentWindow?.print();
+    });
+    return modal;
+};
+
+const showB2bPrintPreview = (title, bodyHtml) => {
+    ensureB2bPreviewModal();
+    const titleEl = document.getElementById('b2b-print-preview-title');
+    if (titleEl) titleEl.textContent = title;
+    const frame = document.getElementById('b2b-print-preview-frame');
+    if (frame) {
+        frame.srcdoc = buildB2bPrintDocument(title, bodyHtml);
+    }
+    openModal('b2b-print-preview-modal');
+};
+
+const openB2bPrintWindow = (title, bodyHtml, existingWin = null) => {
+    const win = existingWin && !existingWin.closed ? existingWin : openB2bPrintShell();
+    if (win && writeB2bPrintWindow(win, title, bodyHtml)) return true;
+    if (win && !win.closed) {
+        try { win.close(); } catch (error) { /* ignore */ }
+    }
+    // Secours sans pop-up : aperçu dans l'app.
+    showB2bPrintPreview(title, bodyHtml);
+    return false;
 };
 
 const buildB2bDocumentHtml = (order, docType) => {
@@ -12116,15 +12192,18 @@ document.getElementById('b2b-orders-list')?.addEventListener('click', async (e) 
     if (blBtn) {
         const order = allB2bOrders.find((o) => o.id === blBtn.dataset.id);
         if (!order) return;
+        // Ouvrir pendant le clic (avant await), sinon Chrome laisse about:blank.
+        const printWin = openB2bPrintShell();
         try {
             if (!order.blNumber && canWrite('b2b')) {
                 const blNumber = await nextB2bDocumentNumber('bl');
                 await updateDoc(doc(b2bOrdersCol, order.id), { blNumber, blAt: serverTimestamp() });
                 order.blNumber = blNumber;
             }
-            openB2bPrintWindow(`BL ${order.blNumber || ''}`, buildB2bDocumentHtml(order, 'bl'));
+            openB2bPrintWindow(`BL ${order.blNumber || ''}`, buildB2bDocumentHtml(order, 'bl'), printWin);
         } catch (error) {
             console.error(error);
+            if (printWin && !printWin.closed) try { printWin.close(); } catch (err) { /* ignore */ }
             showToast('Impossible de générer le BL.');
         }
         return;
@@ -12132,15 +12211,17 @@ document.getElementById('b2b-orders-list')?.addEventListener('click', async (e) 
     if (invBtn) {
         const order = allB2bOrders.find((o) => o.id === invBtn.dataset.id);
         if (!order) return;
+        const printWin = openB2bPrintShell();
         try {
             if (!order.invoiceNumber && canWrite('b2b')) {
                 const invoiceNumber = await nextB2bDocumentNumber('invoice');
                 await updateDoc(doc(b2bOrdersCol, order.id), { invoiceNumber, invoicedAt: serverTimestamp(), status: 'invoiced' });
                 order.invoiceNumber = invoiceNumber;
             }
-            openB2bPrintWindow(`Facture ${order.invoiceNumber || ''}`, buildB2bDocumentHtml(order, 'invoice'));
+            openB2bPrintWindow(`Facture ${order.invoiceNumber || ''}`, buildB2bDocumentHtml(order, 'invoice'), printWin);
         } catch (error) {
             console.error(error);
+            if (printWin && !printWin.closed) try { printWin.close(); } catch (err) { /* ignore */ }
             showToast('Impossible de générer la facture.');
         }
         return;
