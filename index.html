@@ -1891,7 +1891,8 @@
         <div class="bg-white p-5 rounded-2xl shadow-lg">
             <div class="flex justify-between items-center mb-4 gap-2 flex-wrap">
                 <h3 class="text-lg font-semibold text-gray-800">Grand livre</h3>
-                <div class="flex gap-2">
+                <div class="flex gap-2 flex-wrap">
+                    <button type="button" id="b2b-ledger-invoice-btn" class="btn-primary py-1.5 px-3 text-sm"><i class="fas fa-file-invoice mr-1"></i>Facture globale</button>
                     <button type="button" id="b2b-ledger-print-btn" class="btn-secondary py-1.5 px-3 text-sm"><i class="fas fa-print mr-1"></i>Imprimer</button>
                     <button type="button" id="b2b-ledger-csv-btn" class="btn-secondary py-1.5 px-3 text-sm"><i class="fas fa-file-csv mr-1"></i>CSV</button>
                 </div>
@@ -1906,6 +1907,14 @@
             <button type="button" id="b2b-add-order-btn" class="btn-primary py-1.5 px-3 text-sm"><i class="fas fa-plus mr-1"></i>Nouvelle commande</button>
         </div>
         <div id="b2b-orders-list" class="space-y-3"></div>
+    </div>
+
+    <div class="bg-white p-5 rounded-2xl shadow-lg mt-6">
+        <div class="flex justify-between items-center mb-4 gap-2 flex-wrap">
+            <h3 class="text-lg font-semibold text-gray-800">Historique des modifications</h3>
+            <p class="text-xs text-gray-500">Créations, éditions et suppressions B2B</p>
+        </div>
+        <div id="b2b-history-list" class="space-y-2 text-sm"></div>
     </div>
 </div>
 
@@ -1998,7 +2007,7 @@
             </div>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" id="b2b-order-cancel" class="btn-secondary">Annuler</button>
-                <button type="submit" class="btn-primary">Enregistrer &amp; déduire le stock</button>
+                <button type="submit" id="b2b-order-submit-btn" class="btn-primary">Enregistrer &amp; déduire le stock</button>
             </div>
         </form>
     </div>
@@ -2856,7 +2865,7 @@
         // --- COLLECTIONS REFS ---
         let ingredientsCol, productsCol, ordersCol, suppliersCol, purchaseOrdersCol, lossesCol, chargesCol;
 		let employeesCol, absencesCol, salaryAdvancesCol, salaryPaymentsCol;
-		let dailyPaymentsCol, usersCol, checklistSubmissionsCol, checklistConfigRef, inventorySubmissionsCol, dailyInventoryCol, googleReviewsRef, aiAnalysisLatestRef, marketingOpsCol, planningWeeksCol, activityLogsCol, b2bClientsCol, b2bOrdersCol, b2bCountersRef;
+		let dailyPaymentsCol, usersCol, checklistSubmissionsCol, checklistConfigRef, inventorySubmissionsCol, dailyInventoryCol, googleReviewsRef, aiAnalysisLatestRef, marketingOpsCol, planningWeeksCol, activityLogsCol, b2bClientsCol, b2bOrdersCol, b2bOrderHistoryCol, b2bCountersRef;
         let googleReviewsState = { rating: null, reviewCount: null, snapshots: [], recentReviews: [], url: 'https://share.google/GX15aEMbOqaVjxGMs', status: 'idle' };
         let latestAiAnalysis = null;
         let aiChatHistory = [];
@@ -2875,6 +2884,7 @@ let allSalaryPayments = []; // AJOUTEZ CETTE LIGNE
 let allDailyPayments = [];
         let allB2bClients = [];
         let allB2bOrders = [];
+        let allB2bOrderHistory = [];
         let b2bOrderDraftItems = [];
         let b2bFilterState = { startDate: null, endDate: null, clientId: '', label: 'Période : ce mois' };
         let allMarketingOps = [];
@@ -3195,6 +3205,7 @@ let allDailyPayments = [];
             activityLogsCol = collection(db, `artifacts/${appId}/public/data/activityLogs`);
             b2bClientsCol = collection(db, `artifacts/${appId}/public/data/b2bClients`);
             b2bOrdersCol = collection(db, `artifacts/${appId}/public/data/b2bOrders`);
+            b2bOrderHistoryCol = collection(db, `artifacts/${appId}/public/data/b2bOrderHistory`);
             b2bCountersRef = doc(db, `artifacts/${appId}/public/data/settings/b2bCounters`);
             collectionsInitialized = true;
         };
@@ -3575,6 +3586,10 @@ let allDailyPayments = [];
                 if (!snapshot.metadata?.fromCache) window.__scheduleBrewBrothersOrderSeed?.();
                 markDirty('b2b', 'kpis');
             });
+            trackedSnapshot('b2bOrderHistory', query(b2bOrderHistoryCol, orderBy('createdAt', 'desc'), limit(400)), snapshot => {
+                allB2bOrderHistory = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                markDirty('b2b');
+            });
             trackedSnapshot('checklistSubmissions', checklistSubmissionsCol, snapshot => {
                 const nextSubmissions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 const nextKey = nextSubmissions.map(s => s.id).join('|');
@@ -3680,7 +3695,9 @@ let allDailyPayments = [];
             dailyPayments: { page: 1, size: 50 },
             checklists: { page: 1, size: 50 },
             inventories: { page: 1, size: 50 },
-            logs: { page: 1, size: 50 }
+            logs: { page: 1, size: 50 },
+            b2bOrders: { page: 1, size: 50 },
+            b2bHistory: { page: 1, size: 50 }
         };
         const listPaginationRerenders = {};
 
@@ -12061,6 +12078,130 @@ const buildB2bDocumentHtml = (order, docType) => {
       <div class="stamp"><img src="${cachet}" alt="Cachet et signature FORNO VIVO"></div>`;
 };
 
+const aggregateB2bInvoiceItems = (orders) => {
+    const byKey = new Map();
+    (orders || []).forEach((order) => {
+        (order.items || []).forEach((item) => {
+            const key = item.productId || b2bPrintProductName(item.name);
+            const qty = Number(item.quantity) || 0;
+            const lineHt = Number(item.lineHt) || 0;
+            const lineVat = Number(item.lineVat) || 0;
+            const lineTtc = Number(item.lineTtc) || 0;
+            const unitHt = Number(item.unitHt) || (qty ? lineHt / qty : 0);
+            const prev = byKey.get(key);
+            if (!prev) {
+                byKey.set(key, {
+                    productId: item.productId || '',
+                    name: item.name || '',
+                    quantity: qty,
+                    unitHt,
+                    lineHt,
+                    lineVat,
+                    lineTtc
+                });
+                return;
+            }
+            const nextQty = prev.quantity + qty;
+            const nextHt = prev.lineHt + lineHt;
+            byKey.set(key, {
+                ...prev,
+                quantity: nextQty,
+                lineHt: nextHt,
+                lineVat: prev.lineVat + lineVat,
+                lineTtc: prev.lineTtc + lineTtc,
+                unitHt: nextQty ? nextHt / nextQty : prev.unitHt
+            });
+        });
+    });
+    return [...byKey.values()].map((row) => ({
+        ...row,
+        quantity: Math.round(row.quantity * 1000) / 1000,
+        unitHt: Math.round(row.unitHt * 100) / 100,
+        lineHt: Math.round(row.lineHt * 100) / 100,
+        lineVat: Math.round(row.lineVat * 100) / 100,
+        lineTtc: Math.round(row.lineTtc * 100) / 100
+    })).sort((a, b) => String(b2bPrintProductName(a.name)).localeCompare(String(b2bPrintProductName(b.name)), 'fr'));
+};
+
+const buildB2bGlobalInvoiceHtml = ({ client, invoiceNumber, invoiceDate, periodLabel, orders, items }) => {
+    const logo = b2bAssetUrl('b2b-logo.png');
+    const cachet = b2bAssetUrl('b2b-cachet.png');
+    const date = invoiceDate instanceof Date ? invoiceDate : toDate(invoiceDate);
+    const dateStr = date
+        ? `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
+        : '—';
+    const totalHt = items.reduce((sum, item) => sum + (Number(item.lineHt) || 0), 0);
+    const totalVat = items.reduce((sum, item) => sum + (Number(item.lineVat) || 0), 0);
+    const totalTtc = items.reduce((sum, item) => sum + (Number(item.lineTtc) || 0), 0);
+    const qtyTotal = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    const vatPct = Math.round((totalVat / Math.max(totalHt || 1, 0.01)) * 100);
+    const clientAddress = client?.address ? b2bAddressHtml(client.address) : '';
+    const buyer = client?.buyer ? `<br>Acheteur : ${escapeB2bHtml(client.buyer)}` : '';
+    const blList = [...new Set((orders || []).map((o) => o.blNumber).filter(Boolean))];
+    const blMeta = blList.length
+        ? `<div><strong>Bons de livraison associés :</strong> ${escapeB2bHtml(blList.join(', '))}</div>`
+        : '';
+    const rows = items.map((item) => `<tr>
+        <td>${escapeB2bHtml(b2bPrintProductName(item.name))}</td>
+        <td class="num">${item.quantity}</td>
+        <td class="num">${formatB2bDh(item.unitHt)}</td>
+        <td class="num">${formatB2bDh(item.lineHt)}</td>
+      </tr>`).join('');
+    return `
+      <img class="logo" src="${logo}" alt="solo Pizzeria Napoletana">
+      <div class="title">FACTURE</div>
+      <div class="meta">
+        <div><strong>Référence :</strong> ${escapeB2bHtml(invoiceNumber || '—')}</div>
+        <div><strong>Date :</strong> ${dateStr}</div>
+        <div><strong>${escapeB2bHtml(periodLabel || 'Période')}</strong></div>
+        ${blMeta}
+      </div>
+      <div class="parties">
+        <div>
+          <h3>FOURNISSEUR</h3>
+          <p><strong>${escapeB2bHtml(SOLO_COMPANY.legalName)}</strong><br>
+          ${escapeB2bHtml(SOLO_COMPANY.address)}<br>
+          ${escapeB2bHtml(SOLO_COMPANY.city)}<br>
+          ${escapeB2bHtml(SOLO_COMPANY.email)}<br>
+          <strong>ICE : ${escapeB2bHtml(SOLO_COMPANY.ice)}</strong></p>
+        </div>
+        <div>
+          <h3>CLIENT</h3>
+          <p><strong>${escapeB2bHtml(client?.name || 'Client')}</strong><br>
+          ${clientAddress}${clientAddress ? '<br>' : ''}
+          ${client?.ice ? `ICE : ${escapeB2bHtml(client.ice)}` : ''}
+          ${buyer}</p>
+        </div>
+      </div>
+      <table class="items">
+        <thead><tr><th>Désignation</th><th class="num">Qté</th><th class="num">PU HT (DH)</th><th class="num">Total HT (DH)</th></tr></thead>
+        <tbody>
+          ${rows}
+          <tr class="total-qty"><td>Quantité totale</td><td class="num">${qtyTotal}</td><td></td><td></td></tr>
+        </tbody>
+      </table>
+      <div class="totals">
+        <div><strong>Total HT :</strong> ${formatB2bDh(totalHt)} DH</div>
+        <div><strong>TVA (${vatPct} %) :</strong> ${formatB2bDh(totalVat)} DH</div>
+        <div><strong>Total TTC :</strong> ${formatB2bDh(totalTtc)} DH</div>
+      </div>
+      <p class="note">Modalités : facturation mensuelle. Facture globale sur la période sélectionnée.</p>
+      <div class="stamp"><img src="${cachet}" alt="Cachet et signature FORNO VIVO"></div>`;
+};
+
+const resolveB2bGlobalInvoiceClient = (orders) => {
+    if (b2bFilterState.clientId) {
+        const client = getB2bClient(b2bFilterState.clientId);
+        return client ? { client, clientId: client.id } : null;
+    }
+    const ids = [...new Set((orders || []).map((o) => o.clientId).filter(Boolean))];
+    if (ids.length === 1) {
+        const client = getB2bClient(ids[0]);
+        return client ? { client, clientId: ids[0] } : null;
+    }
+    return null;
+};
+
 const renderB2bOrderItemsDraft = () => {
     const host = document.getElementById('b2b-order-items');
     const totalsEl = document.getElementById('b2b-order-totals');
@@ -12144,7 +12285,8 @@ const renderB2bModule = () => {
 
     const ordersHost = document.getElementById('b2b-orders-list');
     if (ordersHost) {
-        ordersHost.innerHTML = orders.length ? orders.map((order) => {
+        const page = getPaginatedSlice('b2bOrders', orders);
+        ordersHost.innerHTML = page.items.length ? page.items.map((order) => {
             const clientName = getB2bClient(order.clientId)?.name || 'Client';
             const date = toDate(order.date);
             const dateStr = date ? formatDateToDDMMYYYY(date) : '—';
@@ -12161,12 +12303,14 @@ const renderB2bModule = () => {
                 </div>
                 <ul class="text-sm text-gray-600 mb-3 list-disc list-inside">${(order.items || []).map((i) => `<li>${i.quantity} × ${i.name}</li>`).join('')}</ul>
                 <div class="flex flex-wrap gap-2">
+                    <button type="button" data-id="${order.id}" class="b2b-edit-order-btn btn-secondary py-1 px-2 text-xs"><i class="fas fa-pen mr-1"></i>Modifier</button>
                     <button type="button" data-id="${order.id}" class="b2b-print-bl-btn btn-secondary py-1 px-2 text-xs"><i class="fas fa-truck mr-1"></i>BL</button>
                     <button type="button" data-id="${order.id}" class="b2b-print-invoice-btn btn-secondary py-1 px-2 text-xs"><i class="fas fa-file-invoice mr-1"></i>Facture</button>
                     <button type="button" data-id="${order.id}" class="b2b-delete-order-btn text-red-500 py-1 px-2 text-xs"><i class="fas fa-trash-alt"></i></button>
                 </div>
             </div>`;
         }).join('') : '<p class="text-sm text-gray-500 text-center py-8">Aucune commande pour cette période.</p>';
+        mountPaginationBar('b2b-orders-list', 'b2bOrders', page, renderB2bModule);
     }
 
     const ledgerHost = document.getElementById('b2b-ledger-list');
@@ -12189,6 +12333,117 @@ const renderB2bModule = () => {
             </div>`;
         }).join('') : '<p class="text-sm text-gray-500 text-center py-6">Aucune écriture.</p>';
     }
+
+    const historyHost = document.getElementById('b2b-history-list');
+    if (historyHost) {
+        const historyPage = getPaginatedSlice('b2bHistory', allB2bOrderHistory);
+        historyHost.innerHTML = historyPage.items.length ? historyPage.items.map((entry) => {
+            const when = toDate(entry.createdAt);
+            const whenStr = when ? `${formatDateToDDMMYYYY(when)} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}` : '—';
+            const actionLabel = entry.action === 'create' ? 'Création' : (entry.action === 'update' ? 'Modification' : (entry.action === 'delete' ? 'Suppression' : (entry.action || 'Action')));
+            const actionColor = entry.action === 'delete' ? 'text-red-600' : (entry.action === 'update' ? 'text-amber-700' : 'text-emerald-700');
+            return `<div class="border border-gray-100 rounded-lg p-3">
+                <div class="flex flex-wrap justify-between gap-2">
+                    <p class="font-medium text-gray-900"><span class="${actionColor}">${actionLabel}</span> · ${escapeB2bHtml(entry.orderNumber || entry.orderId || '')}</p>
+                    <p class="text-xs text-gray-500">${whenStr}</p>
+                </div>
+                <p class="text-xs text-gray-600 mt-1">${escapeB2bHtml(entry.summary || '')}</p>
+                <p class="text-xs text-gray-400 mt-1">${escapeB2bHtml(entry.username || '—')}</p>
+            </div>`;
+        }).join('') : '<p class="text-sm text-gray-500 text-center py-6">Aucune modification enregistrée.</p>';
+        mountPaginationBar('b2b-history-list', 'b2bHistory', historyPage, renderB2bModule);
+    }
+};
+
+const serializeB2bOrderForHistory = (order) => {
+    if (!order) return null;
+    const d = toDate(order.date);
+    return {
+        clientId: order.clientId || '',
+        clientName: getB2bClient(order.clientId)?.name || '',
+        orderNumber: order.orderNumber || '',
+        blNumber: order.blNumber || '',
+        invoiceNumber: order.invoiceNumber || '',
+        date: d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '',
+        notes: order.notes || '',
+        items: (order.items || []).map((item) => ({
+            productId: item.productId || '',
+            name: item.name || '',
+            quantity: Number(item.quantity) || 0,
+            unitHt: Number(item.unitHt) || 0,
+            lineHt: Number(item.lineHt) || 0,
+            lineTtc: Number(item.lineTtc) || 0
+        })),
+        totalHt: Number(order.totalHt) || 0,
+        totalVat: Number(order.totalVat) || 0,
+        totalTtc: Number(order.totalTtc) || 0,
+        status: order.status || ''
+    };
+};
+
+const summarizeB2bOrderHistory = (action, before, after) => {
+    if (action === 'create') {
+        return `Création · ${after?.clientName || ''} · ${(after?.totalTtc || 0).toFixed(2)} Mad TTC · ${(after?.items || []).length} article(s)`;
+    }
+    if (action === 'delete') {
+        return `Suppression · ${before?.clientName || ''} · ${(before?.totalTtc || 0).toFixed(2)} Mad TTC`;
+    }
+    const bits = [];
+    if (before?.date !== after?.date) bits.push(`date ${before?.date || '—'} → ${after?.date || '—'}`);
+    if (before?.clientId !== after?.clientId) bits.push(`client ${before?.clientName || '—'} → ${after?.clientName || '—'}`);
+    if (Number(before?.totalTtc) !== Number(after?.totalTtc)) bits.push(`TTC ${(before?.totalTtc || 0).toFixed(2)} → ${(after?.totalTtc || 0).toFixed(2)}`);
+    const beforeQty = (before?.items || []).reduce((s, i) => s + (Number(i.quantity) || 0), 0);
+    const afterQty = (after?.items || []).reduce((s, i) => s + (Number(i.quantity) || 0), 0);
+    if (beforeQty !== afterQty || (before?.items || []).length !== (after?.items || []).length) {
+        bits.push(`articles ${beforeQty} → ${afterQty}`);
+    }
+    if (before?.notes !== after?.notes) bits.push('notes modifiées');
+    return bits.length ? bits.join(' · ') : 'Modification enregistrée';
+};
+
+const appendB2bOrderHistory = (batch, { orderId, orderNumber, action, before, after }) => {
+    if (!b2bOrderHistoryCol) return;
+    const beforeSnap = serializeB2bOrderForHistory(before);
+    const afterSnap = serializeB2bOrderForHistory(after);
+    batch.set(doc(b2bOrderHistoryCol), {
+        orderId: orderId || '',
+        orderNumber: orderNumber || beforeSnap?.orderNumber || afterSnap?.orderNumber || '',
+        action,
+        before: beforeSnap,
+        after: afterSnap,
+        summary: summarizeB2bOrderHistory(action, beforeSnap, afterSnap).slice(0, 400),
+        username: currentUserProfile?.username || '',
+        userId: currentUserProfile?.id || '',
+        createdAt: serverTimestamp()
+    });
+};
+
+const findB2bMirrorSale = (order) => orderHistory.find((o) =>
+    o.b2bOrderId === order.id || String(o.billNo || '') === `B2B-${order.orderNumber || ''}`
+) || null;
+
+const openB2bOrderEditor = (order) => {
+    if (!canWrite('b2b')) return showToast('Permission refusée.');
+    if (!order) return;
+    document.getElementById('b2b-order-modal-title').textContent = `Modifier ${order.orderNumber || 'commande'}`;
+    document.getElementById('b2b-order-id').value = order.id;
+    const date = toDate(order.date);
+    const dateInput = document.getElementById('b2b-order-date');
+    if (dateInput) {
+        dateInput.value = date
+            ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+            : getTodayDateString();
+    }
+    document.getElementById('b2b-order-notes').value = order.notes || '';
+    const clientSelect = document.getElementById('b2b-order-client');
+    clientSelect.innerHTML = allB2bClients.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+    clientSelect.value = order.clientId || '';
+    b2bOrderDraftItems = (order.items || []).map((item) => ({ ...item }));
+    populateB2bOrderProducts();
+    renderB2bOrderItemsDraft();
+    const submitBtn = document.getElementById('b2b-order-submit-btn');
+    if (submitBtn) submitBtn.textContent = order.stockDeducted ? 'Enregistrer (ajustement stock)' : 'Enregistrer';
+    openModal('b2b-order-modal');
 };
 
 const deductStockForB2bOrder = (batch, items) => {
@@ -12240,10 +12495,12 @@ document.getElementById('b2b-filter-apply')?.addEventListener('click', () => {
     const start = new Date(startValue); start.setHours(0, 0, 0, 0);
     const end = new Date(endValue); end.setHours(23, 59, 59, 999);
     b2bFilterState = { startDate: start, endDate: end, clientId, label: b2bFormatPeriod(start, end) };
+    if (listPagination.b2bOrders) listPagination.b2bOrders.page = 1;
     renderB2bModule();
 });
 document.getElementById('b2b-filter-reset')?.addEventListener('click', () => {
     initB2bFilterDefaults();
+    if (listPagination.b2bOrders) listPagination.b2bOrders.page = 1;
     renderB2bModule();
 });
 
@@ -12312,6 +12569,7 @@ document.getElementById('b2b-add-order-btn')?.addEventListener('click', () => {
     if (!canWrite('b2b')) return showToast('Permission refusée.');
     if (!allB2bClients.length) return showToast('Crée d\'abord un client B2B.');
     document.getElementById('b2b-order-form')?.reset();
+    document.getElementById('b2b-order-modal-title').textContent = 'Nouvelle commande B2B';
     document.getElementById('b2b-order-id').value = '';
     document.getElementById('b2b-order-date').value = getTodayDateString();
     const clientSelect = document.getElementById('b2b-order-client');
@@ -12319,6 +12577,8 @@ document.getElementById('b2b-add-order-btn')?.addEventListener('click', () => {
     b2bOrderDraftItems = [];
     populateB2bOrderProducts();
     renderB2bOrderItemsDraft();
+    const submitBtn = document.getElementById('b2b-order-submit-btn');
+    if (submitBtn) submitBtn.textContent = 'Enregistrer & déduire le stock';
     openModal('b2b-order-modal');
 });
 document.getElementById('b2b-order-cancel')?.addEventListener('click', () => closeModal('b2b-order-modal'));
@@ -12352,51 +12612,136 @@ document.getElementById('b2b-order-items')?.addEventListener('click', (e) => {
 document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!canWrite('b2b')) return showToast('Permission refusée.');
+    const editId = document.getElementById('b2b-order-id')?.value || '';
     const clientId = document.getElementById('b2b-order-client')?.value;
     const dateValue = document.getElementById('b2b-order-date')?.value;
     if (!clientId || !dateValue) return showToast('Client et date requis.');
     if (!b2bOrderDraftItems.length) return showToast('Ajoute au moins un article.');
     const totals = b2bDraftTotals();
+    const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
     const saleDate = new Date(dateValue);
     saleDate.setHours(12, 0, 0, 0);
+    const items = b2bOrderDraftItems.map((item) => ({ ...item }));
+    const mirrorItems = items.map((item) => ({
+        id: item.productId,
+        name: item.name,
+        quantity: item.quantity,
+        price: item.unitTtc
+    }));
+    const notes = document.getElementById('b2b-order-notes')?.value.trim() || '';
     try {
+        if (editId) {
+            const existing = allB2bOrders.find((o) => o.id === editId);
+            if (!existing) return showToast('Commande introuvable.');
+            const batch = writeBatch(db);
+            if (existing.stockDeducted) {
+                restoreStockForB2bOrder(batch, existing.items);
+                deductStockForB2bOrder(batch, items);
+            }
+            const updatedOrder = {
+                ...existing,
+                clientId,
+                date: saleDate,
+                notes,
+                items,
+                totalHt: money(totals.ht),
+                totalVat: money(totals.vat),
+                totalTtc: money(totals.ttc),
+                updatedAt: serverTimestamp()
+            };
+            batch.update(doc(b2bOrdersCol, editId), {
+                clientId,
+                date: saleDate,
+                notes,
+                items,
+                totalHt: money(totals.ht),
+                totalVat: money(totals.vat),
+                totalTtc: money(totals.ttc),
+                updatedAt: serverTimestamp()
+            });
+            const mirror = findB2bMirrorSale(existing);
+            if (mirror) {
+                batch.update(doc(ordersCol, mirror.id), {
+                    items: mirrorItems,
+                    totalPrice: money(totals.ttc),
+                    saleDate,
+                    billNo: `B2B-${existing.orderNumber || ''}`
+                });
+            } else {
+                batch.set(doc(ordersCol), {
+                    items: mirrorItems,
+                    totalPrice: money(totals.ttc),
+                    createdAt: serverTimestamp(),
+                    saleDate,
+                    salesChannel: 'B2B',
+                    b2bOrderId: editId,
+                    billNo: `B2B-${existing.orderNumber || ''}`
+                });
+            }
+            appendB2bOrderHistory(batch, {
+                orderId: editId,
+                orderNumber: existing.orderNumber,
+                action: 'update',
+                before: existing,
+                after: updatedOrder
+            });
+            await batch.commit();
+            const clientName = getB2bClient(clientId)?.name || '';
+            logActivity('B2B', 'Modification', `${existing.orderNumber || ''} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
+            closeModal('b2b-order-modal');
+            showToast(`Commande ${existing.orderNumber || ''} mise à jour.`);
+            return;
+        }
+
         const orderNumber = await nextB2bDocumentNumber('order');
         const batch = writeBatch(db);
         const orderRef = doc(b2bOrdersCol);
-        const items = b2bOrderDraftItems.map((item) => ({ ...item }));
         deductStockForB2bOrder(batch, items);
+        const createdOrder = {
+            id: orderRef.id,
+            clientId,
+            orderNumber,
+            date: saleDate,
+            notes,
+            items,
+            totalHt: money(totals.ht),
+            totalVat: money(totals.vat),
+            totalTtc: money(totals.ttc),
+            status: 'confirmed',
+            stockDeducted: true
+        };
         batch.set(orderRef, {
             clientId,
             orderNumber,
             date: saleDate,
-            notes: document.getElementById('b2b-order-notes')?.value.trim() || '',
+            notes,
             items,
-            totalHt: roundMoney(totals.ht),
-            totalVat: roundMoney(totals.vat),
-            totalTtc: roundMoney(totals.ttc),
+            totalHt: money(totals.ht),
+            totalVat: money(totals.vat),
+            totalTtc: money(totals.ttc),
             status: 'confirmed',
             stockDeducted: true,
             createdAt: serverTimestamp()
         });
-        // Miroir dans les ventes globales (canal B2B) pour le CA dashboard.
-        const mirrorItems = items.map((item) => ({
-            id: item.productId,
-            name: item.name,
-            quantity: item.quantity,
-            price: item.unitTtc
-        }));
         batch.set(doc(ordersCol), {
             items: mirrorItems,
-            totalPrice: roundMoney(totals.ttc),
+            totalPrice: money(totals.ttc),
             createdAt: serverTimestamp(),
             saleDate,
-            salesChannel: B2B_SALES_CHANNEL,
+            salesChannel: 'B2B',
             b2bOrderId: orderRef.id,
             billNo: `B2B-${orderNumber}`
         });
+        appendB2bOrderHistory(batch, {
+            orderId: orderRef.id,
+            orderNumber,
+            action: 'create',
+            before: null,
+            after: createdOrder
+        });
         await batch.commit();
         const clientName = getB2bClient(clientId)?.name || '';
-        logActivity('B2B', 'Commande', `${orderNumber} · ${clientName} · ${totals.ttc.toFixed(2)} Mad TTC`);
+        logActivity('B2B', 'Commande', `${orderNumber} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
         closeModal('b2b-order-modal');
         showToast(`Commande ${orderNumber} enregistrée, stock déduit.`);
     } catch (error) {
@@ -12406,9 +12751,15 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
 });
 
 document.getElementById('b2b-orders-list')?.addEventListener('click', async (e) => {
+    const editBtn = e.target.closest('.b2b-edit-order-btn');
     const blBtn = e.target.closest('.b2b-print-bl-btn');
     const invBtn = e.target.closest('.b2b-print-invoice-btn');
     const delBtn = e.target.closest('.b2b-delete-order-btn');
+    if (editBtn) {
+        const order = allB2bOrders.find((o) => o.id === editBtn.dataset.id);
+        if (order) openB2bOrderEditor(order);
+        return;
+    }
     if (blBtn) {
         const order = allB2bOrders.find((o) => o.id === blBtn.dataset.id);
         if (!order) return;
@@ -12450,17 +12801,24 @@ document.getElementById('b2b-orders-list')?.addEventListener('click', async (e) 
         if (!canWrite('b2b')) return showToast('Permission refusée.');
         const order = allB2bOrders.find((o) => o.id === delBtn.dataset.id);
         if (!order) return;
-        if (!confirm(`Supprimer la commande ${order.orderNumber || ''} et restaurer le stock ?`)) return;
+        const stockHint = order.stockDeducted ? ' et restaurer le stock' : '';
+        if (!confirm(`Supprimer la commande ${order.orderNumber || ''}${stockHint} ?`)) return;
         try {
             const batch = writeBatch(db);
             if (order.stockDeducted) restoreStockForB2bOrder(batch, order.items);
             batch.delete(doc(b2bOrdersCol, order.id));
-            // Supprime le miroir ventes s'il existe (billNo B2B-...)
-            const mirror = orderHistory.find((o) => o.b2bOrderId === order.id || String(o.billNo) === `B2B-${order.orderNumber}`);
+            const mirror = findB2bMirrorSale(order);
             if (mirror) batch.delete(doc(ordersCol, mirror.id));
+            appendB2bOrderHistory(batch, {
+                orderId: order.id,
+                orderNumber: order.orderNumber,
+                action: 'delete',
+                before: order,
+                after: null
+            });
             await batch.commit();
             logActivity('B2B', 'Suppression', `Commande ${order.orderNumber || ''}`);
-            showToast('Commande supprimée, stock restauré.');
+            showToast(order.stockDeducted ? 'Commande supprimée, stock restauré.' : 'Commande supprimée.');
         } catch (error) {
             console.error(error);
             showToast('Erreur lors de la suppression.');
@@ -12501,6 +12859,58 @@ document.getElementById('b2b-ledger-print-btn')?.addEventListener('click', () =>
       </div>
       <div class="stamp"><img src="${b2bAssetUrl('b2b-cachet.png')}" alt="Cachet et signature FORNO VIVO"></div>`);
 });
+
+document.getElementById('b2b-ledger-invoice-btn')?.addEventListener('click', async () => {
+    const orders = [...getFilteredB2bOrders()].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
+    if (!orders.length) return showToast('Aucune commande sur la période choisie.');
+    const resolved = resolveB2bGlobalInvoiceClient(orders);
+    if (!resolved) return showToast('Choisis un client dans le filtre pour la facture globale.');
+    const { client, clientId } = resolved;
+    const clientOrders = orders.filter((o) => o.clientId === clientId);
+    if (!clientOrders.length) return showToast('Aucune commande pour ce client sur la période.');
+    const items = aggregateB2bInvoiceItems(clientOrders);
+    if (!items.length) return showToast('Aucun article à facturer.');
+
+    const printWin = openB2bPrintShell();
+    try {
+        let invoiceNumber = clientOrders.map((o) => o.invoiceNumber).find(Boolean) || '';
+        const unnumbered = clientOrders.filter((o) => !o.invoiceNumber);
+        if (!invoiceNumber && canWrite('b2b') && unnumbered.length) {
+            invoiceNumber = await nextB2bDocumentNumber('invoice');
+            const batch = writeBatch(db);
+            const invoicedAt = serverTimestamp();
+            unnumbered.forEach((order) => {
+                batch.update(doc(b2bOrdersCol, order.id), {
+                    invoiceNumber,
+                    invoicedAt,
+                    status: 'invoiced'
+                });
+                order.invoiceNumber = invoiceNumber;
+                order.status = 'invoiced';
+            });
+            await batch.commit();
+        }
+        if (!invoiceNumber) invoiceNumber = `FAC-${clientId}-${getTodayDateString()}`;
+        const invoiceDate = b2bFilterState.endDate || new Date();
+        openB2bPrintWindow(
+            `Facture ${invoiceNumber}`,
+            buildB2bGlobalInvoiceHtml({
+                client,
+                invoiceNumber,
+                invoiceDate,
+                periodLabel: b2bFilterState.label,
+                orders: clientOrders,
+                items
+            }),
+            printWin
+        );
+    } catch (error) {
+        console.error(error);
+        if (printWin && !printWin.closed) try { printWin.close(); } catch (err) { /* ignore */ }
+        showToast('Impossible de générer la facture globale.');
+    }
+});
+
 document.getElementById('b2b-ledger-csv-btn')?.addEventListener('click', () => {
     const orders = [...getFilteredB2bOrders()].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
     let csv = 'Date;Client;Commande;BL;Facture;HT;TVA;TTC\n';
