@@ -3572,6 +3572,7 @@ let allDailyPayments = [];
             trackedSnapshot('b2bOrders', b2bOrdersCol, snapshot => {
                 allB2bOrders = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 allB2bOrders.sort((a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
+                if (!snapshot.metadata?.fromCache) window.__scheduleBrewBrothersOrderSeed?.();
                 markDirty('b2b', 'kpis');
             });
             trackedSnapshot('checklistSubmissions', checklistSubmissionsCol, snapshot => {
@@ -10936,7 +10937,8 @@ const renderOrderHistory = (history) => {
                     !existingKeys.includes(frozenNameKey(`${B2B_NAME_PREFIX}${entry.label}`)) && !seededIds.includes(b2bProductId(entry.label)));
                 if (!hasMissing) return;
                 b2bAutoSeedTried = true;
-                seedB2BProducts({ auto: true });
+                Promise.resolve(seedB2BProducts({ auto: true }))
+                    .finally(() => window.__scheduleBrewBrothersOrderSeed?.());
             }, 3500);
         };
         window.__scheduleB2BAutoSeed = scheduleB2BAutoSeed;
@@ -11522,6 +11524,113 @@ const B2B_SEED_CLIENTS = [
     { id: 'hedonia', name: 'Hedonia', productTypes: ['Surgelé'], phone: '', email: '', ice: '', address: '', buyer: '' }
 ];
 
+// BL Brew Brothers (déc. 2026) : import idempotent une fois (pas de nouvelle déduction stock).
+const B2B_BREW_BROTHERS_SEED_ORDERS = [
+    {
+        id: 'brew-bl-00001',
+        orderNumber: 'CMD-BB-00001',
+        blNumber: 'DN-BB-00001',
+        date: '2026-12-04',
+        notes: 'Import BL · Produits livrés sans chips.',
+        items: [
+            { label: 'Panuozzo Bresaola', quantity: 5 },
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 5 },
+            { label: 'Panuozzo Dolce Parma', quantity: 5 }
+        ]
+    },
+    {
+        id: 'brew-bl-00002',
+        orderNumber: 'CMD-BB-00002',
+        blNumber: 'DN-BB-00002',
+        date: '2026-12-05',
+        notes: 'Import BL · Produits livrés sans chips.',
+        items: [
+            { label: 'Panuozzo Bresaola', quantity: 5 },
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 5 },
+            { label: 'Panuozzo Dolce Parma', quantity: 5 },
+            { label: 'Panuozzo Tricolore Végé', quantity: 3 }
+        ]
+    },
+    {
+        id: 'brew-bl-00003',
+        orderNumber: 'CMD-BB-00003',
+        blNumber: 'DN-BB-00003',
+        date: '2026-12-08',
+        notes: 'Import BL · Produits livrés sans chips.',
+        items: [
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 4 },
+            { label: 'Panuozzo Bresaola', quantity: 4 },
+            { label: 'Panuozzo Dolce Parma', quantity: 4 },
+            { label: 'Panuozzo Tricolore Végé', quantity: 2 }
+        ]
+    },
+    {
+        id: 'brew-bl-00004',
+        orderNumber: 'CMD-BB-00004',
+        blNumber: 'DN-BB-00004',
+        date: '2026-12-09',
+        notes: 'Import BL',
+        items: [
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 6 },
+            { label: 'Panuozzo Bresaola', quantity: 5 },
+            { label: 'Panuozzo Dolce Parma', quantity: 6 },
+            { label: 'Panuozzo Tricolore Végé', quantity: 2 }
+        ]
+    },
+    {
+        id: 'brew-bl-00005',
+        orderNumber: 'CMD-BB-00005',
+        blNumber: 'DN-BB-00005',
+        date: '2026-12-10',
+        notes: 'Import BL',
+        items: [
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 7 },
+            { label: 'Panuozzo Bresaola', quantity: 7 },
+            { label: 'Panuozzo Dolce Parma', quantity: 7 },
+            { label: 'Panuozzo Tricolore Végé', quantity: 2 }
+        ]
+    },
+    {
+        id: 'brew-bl-00006',
+        orderNumber: 'CMD-BB-00006',
+        blNumber: 'DN-BB-00006',
+        date: '2026-12-11',
+        notes: 'Import BL',
+        items: [
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 6 },
+            { label: 'Panuozzo Bresaola', quantity: 6 },
+            { label: 'Panuozzo Dolce Parma', quantity: 6 },
+            { label: 'Panuozzo Tricolore Végé', quantity: 2 }
+        ]
+    },
+    {
+        id: 'brew-bl-00007',
+        orderNumber: 'CMD-BB-00007',
+        blNumber: 'DN-BB-00007',
+        date: '2026-12-12',
+        notes: 'Import BL',
+        items: [
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 7 },
+            { label: 'Panuozzo Bresaola', quantity: 7 },
+            { label: 'Panuozzo Dolce Parma', quantity: 7 },
+            { label: 'Panuozzo Tricolore Végé', quantity: 2 }
+        ]
+    },
+    {
+        id: 'brew-bl-00008',
+        orderNumber: 'CMD-BB-00008',
+        blNumber: 'DN-BB-00008',
+        date: '2026-12-13',
+        notes: 'Import BL',
+        items: [
+            { label: 'Panuozzo Tonno & oignons confits', quantity: 7 },
+            { label: 'Panuozzo Bresaola', quantity: 7 },
+            { label: 'Panuozzo Dolce Parma', quantity: 7 },
+            { label: 'Panuozzo Tricolore Végé', quantity: 2 }
+        ]
+    }
+];
+
 const SOLO_COMPANY = {
     legalName: 'FORNO VIVO - SOLO Pizzeria Napoletana',
     address: '9 rue Abou Faid El Mesri',
@@ -11638,13 +11747,124 @@ const seedB2bClients = async () => {
         console.error('Seed clients B2B:', error);
     }
 };
+
+const resolveB2bProductForLabel = (label) => {
+    const slug = String(label || '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const byId = allProducts.find((p) => p.id === `b2b-${slug}`);
+    if (byId) return byId;
+    const needle = String(label || '').toLowerCase();
+    return allProducts.find((p) => p.type === 'B2B' && String(p.name || '').toLowerCase().includes(needle)) || null;
+};
+
+const seedBrewBrothersOrders = async () => {
+    if (!isSuperadmin() || !b2bOrdersCol || !ordersCol) return;
+    if (!allB2bClients.some((c) => c.id === 'brew-brother')) return;
+    const existingIds = new Set(allB2bOrders.map((o) => o.id));
+    const existingBl = new Set(allB2bOrders.map((o) => o.blNumber).filter(Boolean));
+    const missing = B2B_BREW_BROTHERS_SEED_ORDERS.filter((o) => !existingIds.has(o.id) && !existingBl.has(o.blNumber));
+    if (!missing.length) {
+        b2bBrewOrderSeedDone = true;
+        return;
+    }
+    if (!allProducts.some((p) => p.type === 'B2B')) return;
+
+    const prepared = [];
+    for (const seed of missing) {
+        const items = [];
+        let ok = true;
+        for (const line of seed.items) {
+            const product = resolveB2bProductForLabel(line.label);
+            if (!product) { ok = false; break; }
+            const amounts = b2bLineAmounts(product, line.quantity);
+            items.push({
+                productId: product.id,
+                name: product.name,
+                type: product.type || 'B2B',
+                quantity: line.quantity,
+                unitHt: amounts.unitHt,
+                unitTtc: amounts.unitTtc,
+                vatRate: amounts.vatRate,
+                lineHt: amounts.lineHt,
+                lineVat: amounts.lineVat,
+                lineTtc: amounts.lineTtc
+            });
+        }
+        if (ok) prepared.push({ seed, items });
+    }
+    if (!prepared.length) return;
+
+    b2bBrewOrderSeedInFlight = true;
+    try {
+        const batch = writeBatch(db);
+        prepared.forEach(({ seed, items }) => {
+            const totals = items.reduce((acc, item) => {
+                acc.ht += Number(item.lineHt) || 0;
+                acc.vat += Number(item.lineVat) || 0;
+                acc.ttc += Number(item.lineTtc) || 0;
+                return acc;
+            }, { ht: 0, vat: 0, ttc: 0 });
+            const saleDate = new Date(`${seed.date}T12:00:00`);
+            batch.set(doc(b2bOrdersCol, seed.id), {
+                clientId: 'brew-brother',
+                orderNumber: seed.orderNumber,
+                blNumber: seed.blNumber,
+                blAt: saleDate,
+                date: saleDate,
+                notes: seed.notes || 'Import BL Brew Brothers',
+                items,
+                totalHt: Math.round(totals.ht * 100) / 100,
+                totalVat: Math.round(totals.vat * 100) / 100,
+                totalTtc: Math.round(totals.ttc * 100) / 100,
+                status: 'confirmed',
+                stockDeducted: false,
+                importedFromBl: true,
+                createdAt: serverTimestamp()
+            });
+            batch.set(doc(ordersCol, `b2b-mirror-${seed.id}`), {
+                items: items.map((item) => ({
+                    id: item.productId,
+                    name: item.name,
+                    quantity: item.quantity,
+                    price: item.unitTtc
+                })),
+                totalPrice: Math.round(totals.ttc * 100) / 100,
+                createdAt: serverTimestamp(),
+                saleDate,
+                salesChannel: 'B2B',
+                b2bOrderId: seed.id,
+                billNo: `B2B-${seed.orderNumber}`
+            });
+        });
+        await batch.commit();
+        logActivity('B2B', 'Import', `Brew Brothers · ${prepared.length} BL (DN-BB-00001 → 00008)`);
+        showToast(`${prepared.length} commande(s) Brew Brothers importées depuis les BL.`);
+        if (prepared.length >= missing.length) b2bBrewOrderSeedDone = true;
+    } catch (error) {
+        console.error('Seed commandes Brew Brothers:', error);
+    } finally {
+        b2bBrewOrderSeedInFlight = false;
+    }
+};
+
 let b2bClientSeedTried = false;
+let b2bBrewOrderSeedDone = false;
+let b2bBrewOrderSeedInFlight = false;
 const scheduleB2bClientSeed = () => {
     if (b2bClientSeedTried || !isSuperadmin()) return;
     b2bClientSeedTried = true;
-    setTimeout(() => seedB2bClients(), 2000);
+    setTimeout(async () => {
+        await seedB2bClients();
+        scheduleBrewBrothersOrderSeed();
+    }, 2000);
+};
+const scheduleBrewBrothersOrderSeed = () => {
+    if (b2bBrewOrderSeedDone || b2bBrewOrderSeedInFlight || !isSuperadmin()) return;
+    setTimeout(() => seedBrewBrothersOrders(), 2800);
 };
 window.__scheduleB2bClientSeed = scheduleB2bClientSeed;
+window.__scheduleBrewBrothersOrderSeed = scheduleBrewBrothersOrderSeed;
 
 const b2bAssetUrl = (file) => {
     try { return new URL(file, window.location.href).href; } catch (error) { return file; }
