@@ -1938,6 +1938,10 @@
                 <textarea id="b2b-client-address" rows="2" class="mt-1 w-full input-style"></textarea>
             </div>
             <div>
+                <label for="b2b-client-buyer" class="block text-sm font-medium text-gray-700">Acheteur (nom sur le BL / la facture)</label>
+                <input type="text" id="b2b-client-buyer" class="mt-1 w-full input-style" placeholder="Ex. shalabe">
+            </div>
+            <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Types de produits autorisés</label>
                 <div class="flex flex-wrap gap-3 text-sm">
                     <label class="inline-flex items-center gap-1"><input type="checkbox" class="b2b-client-type" value="B2B" checked> B2B (panuozzo)</label>
@@ -11505,9 +11509,26 @@ const renderSalaryPaymentsHistory = () => {
 // Brew Brother (panuozzo B2B) et Hedonia (surgelés) sont créés automatiquement s'ils n'existent pas.
 
 const B2B_SEED_CLIENTS = [
-    { id: 'brew-brother', name: 'Brew Brother', productTypes: ['B2B'], phone: '', email: '', ice: '', address: '' },
-    { id: 'hedonia', name: 'Hedonia', productTypes: ['Surgelé'], phone: '', email: '', ice: '', address: '' }
+    {
+        id: 'brew-brother',
+        name: 'Brew Brothers',
+        productTypes: ['B2B'],
+        ice: '003674659000075',
+        address: 'CFC YASSMINE PLAZA CMRCH 2\n20470 Casablanca, Maroc',
+        buyer: 'shalabe',
+        phone: '',
+        email: ''
+    },
+    { id: 'hedonia', name: 'Hedonia', productTypes: ['Surgelé'], phone: '', email: '', ice: '', address: '', buyer: '' }
 ];
+
+const SOLO_COMPANY = {
+    legalName: 'FORNO VIVO - SOLO Pizzeria Napoletana',
+    address: '9 rue Abou Faid El Mesri',
+    city: 'Gauthier, Casablanca, Maroc',
+    email: 'contact@solonapoletana.com',
+    ice: '003758675000085'
+};
 
 const b2bMonthBounds = () => {
     const now = new Date();
@@ -11582,9 +11603,19 @@ const nextB2bDocumentNumber = async (kind) => {
 
 const seedB2bClients = async () => {
     if (!isSuperadmin() || !b2bClientsCol) return;
-    const existingIds = new Set(allB2bClients.map((c) => c.id));
-    const missing = B2B_SEED_CLIENTS.filter((c) => !existingIds.has(c.id));
-    if (!missing.length) return;
+    const existingById = new Map(allB2bClients.map((c) => [c.id, c]));
+    const missing = B2B_SEED_CLIENTS.filter((c) => !existingById.has(c.id));
+    const patches = [];
+    B2B_SEED_CLIENTS.forEach((seed) => {
+        const existing = existingById.get(seed.id);
+        if (!existing) return;
+        const patch = {};
+        if (!existing.ice && seed.ice) patch.ice = seed.ice;
+        if (!existing.address && seed.address) patch.address = seed.address;
+        if (!existing.buyer && seed.buyer) patch.buyer = seed.buyer;
+        if (Object.keys(patch).length) patches.push({ id: seed.id, patch });
+    });
+    if (!missing.length && !patches.length) return;
     try {
         const batch = writeBatch(db);
         missing.forEach((client) => {
@@ -11594,13 +11625,15 @@ const seedB2bClients = async () => {
                 phone: client.phone || '',
                 email: client.email || '',
                 address: client.address || '',
+                buyer: client.buyer || '',
                 productTypes: client.productTypes,
                 active: true,
                 createdAt: serverTimestamp()
             });
         });
+        patches.forEach(({ id, patch }) => batch.update(doc(b2bClientsCol, id), patch));
         await batch.commit();
-        logActivity('B2B', 'Création', `Clients initialisés · ${missing.map((c) => c.name).join(', ')}`);
+        if (missing.length) logActivity('B2B', 'Création', `Clients initialisés · ${missing.map((c) => c.name).join(', ')}`);
     } catch (error) {
         console.error('Seed clients B2B:', error);
     }
@@ -11613,6 +11646,15 @@ const scheduleB2bClientSeed = () => {
 };
 window.__scheduleB2bClientSeed = scheduleB2bClientSeed;
 
+const b2bAssetUrl = (file) => {
+    try { return new URL(file, window.location.href).href; } catch (error) { return file; }
+};
+const formatB2bDh = (value) => (Number(value) || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const b2bPrintProductName = (name) => String(name || '').replace(/^(b2b_|pronto_)/i, '');
+const escapeB2bHtml = (value) => String(value || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const b2bAddressHtml = (value) => escapeB2bHtml(value).replace(/\n/g, '<br>');
+
 const openB2bPrintWindow = (title, bodyHtml) => {
     const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=1100');
     if (!win) {
@@ -11621,15 +11663,33 @@ const openB2bPrintWindow = (title, bodyHtml) => {
     }
     win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title>
 <style>
-  body{font-family:Georgia,serif;color:#111;margin:32px;font-size:13px}
-  h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:18px 0 8px}
-  .muted{color:#666;font-size:12px} table{width:100%;border-collapse:collapse;margin-top:12px}
-  th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left} th{font-size:11px;text-transform:uppercase;color:#555}
-  .right{text-align:right} .totals{margin-top:16px;width:280px;margin-left:auto}
-  .totals td{border:0;padding:4px 0} .brand{letter-spacing:.12em;text-transform:uppercase;font-size:11px;color:#666}
-  @media print{button{display:none}}
-</style></head><body>${bodyHtml}
-<p style="margin-top:24px"><button onclick="window.print()">Imprimer</button></p>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; font-size: 12.5px; }
+  .sheet { max-width: 180mm; margin: 0 auto; }
+  .logo { width: 118px; height: auto; display: block; }
+  .title { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: 0.02em; margin: 22px 0 18px; }
+  .meta { line-height: 1.55; margin-bottom: 18px; }
+  .meta strong { font-weight: 700; }
+  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; background: #f3f4f6; padding: 14px 16px; margin-bottom: 22px; }
+  .parties h3 { margin: 0 0 6px; font-size: 12px; font-weight: 800; }
+  .parties p { margin: 0; line-height: 1.45; }
+  table.items { width: 100%; border-collapse: collapse; }
+  table.items th { background: #111; color: #fff; font-size: 12px; text-align: left; padding: 8px 10px; }
+  table.items th.num, table.items td.num { text-align: right; white-space: nowrap; }
+  table.items td { padding: 10px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  table.items tr:nth-child(even) td { background: #f7f7f7; }
+  table.items tr.total-qty td { background: #fff; font-weight: 700; border-bottom: 1px solid #d1d5db; }
+  .totals { margin-top: 18px; margin-left: auto; width: 260px; text-align: right; line-height: 1.7; }
+  .note { margin-top: 22px; }
+  .sign-lines { margin-top: 28px; line-height: 2.1; }
+  .stamp { position: relative; margin-top: 10px; min-height: 90px; }
+  .stamp img { position: absolute; right: 0; bottom: 0; width: 165px; height: auto; }
+  .actions { margin-top: 28px; }
+  @media print { .actions { display: none; } body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+</style></head><body>
+<div class="sheet">${bodyHtml}</div>
+<p class="actions"><button onclick="window.print()">Imprimer / PDF</button></p>
 </body></html>`);
     win.document.close();
 };
@@ -11637,37 +11697,72 @@ const openB2bPrintWindow = (title, bodyHtml) => {
 const buildB2bDocumentHtml = (order, docType) => {
     const client = getB2bClient(order.clientId) || {};
     const date = toDate(order.date);
-    const dateStr = date ? formatDateToDDMMYYYY(date) : '—';
-    const number = docType === 'bl' ? (order.blNumber || '—') : (order.invoiceNumber || '—');
-    const title = docType === 'bl' ? 'Bon de livraison' : 'Facture';
-    const rows = (order.items || []).map((item) => `
-      <tr>
-        <td>${item.name}</td>
-        <td class="right">${item.quantity}</td>
-        <td class="right">${Number(item.unitHt || 0).toFixed(2)}</td>
-        <td class="right">${(Number(item.vatRate || 0) * 100).toFixed(0)} %</td>
-        <td class="right">${Number(item.lineHt || 0).toFixed(2)}</td>
-        <td class="right">${Number(item.lineTtc || 0).toFixed(2)}</td>
-      </tr>`).join('');
+    const dateStr = date ? `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}` : '—';
+    const isBl = docType === 'bl';
+    const number = isBl ? (order.blNumber || '—') : (order.invoiceNumber || '—');
+    const title = isBl ? 'BON DE LIVRAISON' : 'FACTURE';
+    const qtyTotal = (order.items || []).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    const logo = b2bAssetUrl('b2b-logo.png');
+    const cachet = b2bAssetUrl('b2b-cachet.png');
+    const rows = (order.items || []).map((item) => isBl
+        ? `<tr><td>${escapeB2bHtml(b2bPrintProductName(item.name))}</td><td class="num">${item.quantity}</td></tr>`
+        : `<tr>
+            <td>${escapeB2bHtml(b2bPrintProductName(item.name))}</td>
+            <td class="num">${item.quantity}</td>
+            <td class="num">${formatB2bDh(item.unitHt)}</td>
+            <td class="num">${formatB2bDh(item.lineHt)}</td>
+          </tr>`).join('');
+    const vatPct = Math.round(((Number(order.totalVat) || 0) / Math.max(Number(order.totalHt) || 1, 0.01)) * 100);
+    const clientAddress = client.address ? b2bAddressHtml(client.address) : '';
+    const buyer = client.buyer ? `<br>Acheteur : ${escapeB2bHtml(client.buyer)}` : '';
+    const associatedBl = !isBl && order.blNumber
+        ? `<div><strong>Bon de livraison associé :</strong> ${escapeB2bHtml(order.blNumber)}</div>` : '';
+    const tableHead = isBl
+        ? `<tr><th>Désignation</th><th class="num">Qté</th></tr>`
+        : `<tr><th>Désignation</th><th class="num">Qté</th><th class="num">PU HT (DH)</th><th class="num">Total HT (DH)</th></tr>`;
+    const extra = isBl
+        ? `<p class="note">Durée de conservation : 1 jour. Produits livrés sans chips.</p>
+           <div class="sign-lines">Livré par : __________________________<br>Réceptionné par (nom et signature) : __________________________</div>`
+        : `<div class="totals">
+             <div><strong>Total HT :</strong> ${formatB2bDh(order.totalHt)} DH</div>
+             <div><strong>TVA (${vatPct} %) :</strong> ${formatB2bDh(order.totalVat)} DH</div>
+             <div><strong>Total TTC :</strong> ${formatB2bDh(order.totalTtc)} DH</div>
+           </div>
+           <p class="note">Modalités : facturation mensuelle.</p>`;
     return `
-      <div class="brand">solo · Pizzeria Napoletana</div>
-      <h1>${title} ${number}</h1>
-      <p class="muted">Commande ${order.orderNumber || ''} · Date ${dateStr}</p>
-      <h2>Client</h2>
-      <p><strong>${client.name || 'Client'}</strong><br>
-      ${client.address ? `${client.address}<br>` : ''}
-      ${client.ice ? `ICE : ${client.ice}<br>` : ''}
-      ${client.phone || ''} ${client.email ? `· ${client.email}` : ''}</p>
-      ${order.notes ? `<p class="muted">Notes : ${order.notes}</p>` : ''}
-      <table>
-        <thead><tr><th>Désignation</th><th class="right">Qté</th><th class="right">PU HT</th><th class="right">TVA</th><th class="right">HT</th><th class="right">TTC</th></tr></thead>
-        <tbody>${rows}</tbody>
+      <img class="logo" src="${logo}" alt="solo Pizzeria Napoletana">
+      <div class="title">${title}</div>
+      <div class="meta">
+        <div><strong>Référence :</strong> ${escapeB2bHtml(number)}</div>
+        <div><strong>Date :</strong> ${dateStr}</div>
+        ${associatedBl}
+      </div>
+      <div class="parties">
+        <div>
+          <h3>FOURNISSEUR</h3>
+          <p><strong>${escapeB2bHtml(SOLO_COMPANY.legalName)}</strong><br>
+          ${escapeB2bHtml(SOLO_COMPANY.address)}<br>
+          ${escapeB2bHtml(SOLO_COMPANY.city)}<br>
+          ${escapeB2bHtml(SOLO_COMPANY.email)}<br>
+          <strong>ICE : ${escapeB2bHtml(SOLO_COMPANY.ice)}</strong></p>
+        </div>
+        <div>
+          <h3>CLIENT</h3>
+          <p><strong>${escapeB2bHtml(client.name || 'Client')}</strong><br>
+          ${clientAddress}${clientAddress ? '<br>' : ''}
+          ${client.ice ? `ICE : ${escapeB2bHtml(client.ice)}` : ''}
+          ${buyer}</p>
+        </div>
+      </div>
+      <table class="items">
+        <thead>${tableHead}</thead>
+        <tbody>
+          ${rows}
+          <tr class="total-qty"><td>Quantité totale</td><td class="num">${qtyTotal}</td>${isBl ? '' : '<td></td><td></td>'}</tr>
+        </tbody>
       </table>
-      <table class="totals">
-        <tr><td>Total HT</td><td class="right">${Number(order.totalHt || 0).toFixed(2)} Mad</td></tr>
-        <tr><td>TVA</td><td class="right">${Number(order.totalVat || 0).toFixed(2)} Mad</td></tr>
-        <tr><td><strong>Total TTC</strong></td><td class="right"><strong>${Number(order.totalTtc || 0).toFixed(2)} Mad</strong></td></tr>
-      </table>`;
+      ${extra}
+      <div class="stamp"><img src="${cachet}" alt="Cachet et signature FORNO VIVO"></div>`;
 };
 
 const renderB2bOrderItemsDraft = () => {
@@ -11877,6 +11972,7 @@ document.getElementById('b2b-clients-list')?.addEventListener('click', (e) => {
     document.getElementById('b2b-client-phone').value = client.phone || '';
     document.getElementById('b2b-client-email').value = client.email || '';
     document.getElementById('b2b-client-address').value = client.address || '';
+    document.getElementById('b2b-client-buyer').value = client.buyer || '';
     const types = client.productTypes || [];
     document.querySelectorAll('.b2b-client-type').forEach((el) => { el.checked = types.includes(el.value); });
     openModal('b2b-client-modal');
@@ -11895,6 +11991,7 @@ document.getElementById('b2b-client-form')?.addEventListener('submit', async (e)
         phone: document.getElementById('b2b-client-phone').value.trim(),
         email: document.getElementById('b2b-client-email').value.trim(),
         address: document.getElementById('b2b-client-address').value.trim(),
+        buyer: document.getElementById('b2b-client-buyer').value.trim(),
         productTypes,
         active: true
     };
@@ -12084,23 +12181,24 @@ document.getElementById('b2b-ledger-print-btn')?.addEventListener('click', () =>
           <td>${date ? formatDateToDDMMYYYY(date) : '—'}</td>
           <td>${getB2bClient(order.clientId)?.name || ''}</td>
           <td>${order.invoiceNumber || order.orderNumber || ''}</td>
-          <td class="right">${Number(order.totalHt || 0).toFixed(2)}</td>
-          <td class="right">${Number(order.totalTtc || 0).toFixed(2)}</td>
-          <td class="right">${running.toFixed(2)}</td>
+          <td class="num">${formatB2bDh(order.totalHt)}</td>
+          <td class="num">${formatB2bDh(order.totalTtc)}</td>
+          <td class="num">${formatB2bDh(running)}</td>
         </tr>`;
     }).join('');
     openB2bPrintWindow('Grand livre B2B', `
-      <div class="brand">solo · Pizzeria Napoletana</div>
-      <h1>Grand livre B2B</h1>
-      <p class="muted">${b2bFilterState.label}${b2bFilterState.clientId ? ` · ${getB2bClient(b2bFilterState.clientId)?.name || ''}` : ''}</p>
-      <table>
-        <thead><tr><th>Date</th><th>Client</th><th>Pièce</th><th class="right">HT</th><th class="right">TTC</th><th class="right">Cumul TTC</th></tr></thead>
+      <img class="logo" src="${b2bAssetUrl('b2b-logo.png')}" alt="solo Pizzeria Napoletana">
+      <div class="title">GRAND LIVRE B2B</div>
+      <div class="meta">${escapeB2bHtml(b2bFilterState.label)}${b2bFilterState.clientId ? ` · ${escapeB2bHtml(getB2bClient(b2bFilterState.clientId)?.name || '')}` : ''}</div>
+      <table class="items">
+        <thead><tr><th>Date</th><th>Client</th><th>Pièce</th><th class="num">HT</th><th class="num">TTC</th><th class="num">Cumul TTC</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="6">Aucune écriture</td></tr>'}</tbody>
       </table>
-      <table class="totals">
-        <tr><td>Total HT</td><td class="right">${totalHt.toFixed(2)} Mad</td></tr>
-        <tr><td><strong>Total TTC</strong></td><td class="right"><strong>${totalTtc.toFixed(2)} Mad</strong></td></tr>
-      </table>`);
+      <div class="totals">
+        <div><strong>Total HT :</strong> ${formatB2bDh(totalHt)} DH</div>
+        <div><strong>Total TTC :</strong> ${formatB2bDh(totalTtc)} DH</div>
+      </div>
+      <div class="stamp"><img src="${b2bAssetUrl('b2b-cachet.png')}" alt="Cachet et signature FORNO VIVO"></div>`);
 });
 document.getElementById('b2b-ledger-csv-btn')?.addEventListener('click', () => {
     const orders = [...getFilteredB2bOrders()].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
