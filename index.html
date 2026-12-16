@@ -1413,6 +1413,7 @@
                             </div>
                             <div class="flex items-center gap-2 flex-wrap">
                                 <button id="declare-loss-btn" class="btn-secondary bg-yellow-400 hover:bg-yellow-500 text-yellow-900"><i class="fas fa-exclamation-triangle mr-2"></i>Déclarer une perte</button>
+                                <button id="declare-return-btn" class="btn-secondary bg-rose-100 hover:bg-rose-200 text-rose-900"><i class="fas fa-undo mr-2"></i>Déclarer un retour</button>
                                 <button id="import-api-sales-btn" class="btn-secondary bg-blue-400 hover:bg-blue-500 text-blue-900"><i class="fas fa-cloud-download-alt mr-2"></i>Importer Ventes (API)</button>
                                 <button id="import-orders-btn" class="btn-secondary"><i class="fas fa-upload mr-2"></i>Importer Ventes (CSV)</button>
                                 <button id="export-orders-btn" class="btn-secondary"><i class="fas fa-download mr-2"></i>Exporter Ventes</button>
@@ -1432,6 +1433,14 @@
                            <div id="loss-history-placeholder" class="text-center py-10 text-gray-500 bg-white rounded-2xl shadow-lg">
                                <i class="fas fa-box-open fa-2x text-gray-400 mb-2"></i>
                                <p>Aucune perte déclarée.</p>
+                           </div>
+                       </div>
+                       <!-- Retours produits finis (sans stock, CA réduit) -->
+                       <h3 class="text-xl font-semibold text-gray-700 mt-8 mb-3">Retours</h3>
+                       <div id="return-history-list" class="space-y-4">
+                           <div id="return-history-placeholder" class="text-center py-10 text-gray-500 bg-white rounded-2xl shadow-lg">
+                               <i class="fas fa-undo fa-2x text-gray-400 mb-2"></i>
+                               <p>Aucun retour déclaré.</p>
                            </div>
                        </div>
                  </div>
@@ -2657,6 +2666,44 @@
         </div>
     </div>
 
+    <div id="return-modal" class="modal fixed z-10 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg">
+            <h3 class="text-xl font-semibold mb-2 text-gray-800">Déclarer un retour</h3>
+            <p class="text-sm text-gray-500 mb-4">Produit fini retourné : le stock ne change pas. Le prix du produit est retiré du chiffre d’affaires.</p>
+            <form id="return-form">
+                <div class="space-y-4">
+                    <div>
+                        <label for="return-product-select" class="block text-sm font-medium text-gray-700">Produit</label>
+                        <select id="return-product-select" required class="mt-1 w-full input-style"></select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="return-quantity" class="block text-sm font-medium text-gray-700">Quantité</label>
+                            <input type="number" id="return-quantity" min="0" step="any" required class="mt-1 w-full input-style" value="1">
+                        </div>
+                        <div>
+                            <label for="return-date" class="block text-sm font-medium text-gray-700">Date</label>
+                            <input type="date" id="return-date" required class="mt-1 w-full input-style">
+                        </div>
+                    </div>
+                    <div>
+                        <label for="return-amount" class="block text-sm font-medium text-gray-700">Montant à retirer du CA (Mad TTC)</label>
+                        <input type="number" id="return-amount" min="0" step="0.01" required class="mt-1 w-full input-style">
+                        <p id="return-amount-hint" class="text-xs text-gray-500 mt-1">Par défaut : prix du produit × quantité.</p>
+                    </div>
+                    <div>
+                        <label for="return-reason" class="block text-sm font-medium text-gray-700">Raison / Note (optionnel)</label>
+                        <textarea id="return-reason" rows="3" class="mt-1 w-full input-style"></textarea>
+                    </div>
+                </div>
+                <div class="mt-6 flex justify-end space-x-3">
+                    <button type="button" class="btn-secondary" id="cancel-return">Annuler</button>
+                    <button type="submit" class="btn-primary bg-rose-600 hover:bg-rose-700">Confirmer le retour</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div id="loss-modal" class="modal fixed z-10 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
         <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg">
             <h3 class="text-xl font-semibold mb-4 text-gray-800">Déclarer une Perte</h3>
@@ -2863,7 +2910,7 @@
         const storage = getStorage(app);
 
         // --- COLLECTIONS REFS ---
-        let ingredientsCol, productsCol, ordersCol, suppliersCol, purchaseOrdersCol, lossesCol, chargesCol;
+        let ingredientsCol, productsCol, ordersCol, suppliersCol, purchaseOrdersCol, lossesCol, productReturnsCol, chargesCol;
 		let employeesCol, absencesCol, salaryAdvancesCol, salaryPaymentsCol;
 		let dailyPaymentsCol, usersCol, checklistSubmissionsCol, checklistConfigRef, inventorySubmissionsCol, dailyInventoryCol, googleReviewsRef, aiAnalysisLatestRef, marketingOpsCol, planningWeeksCol, activityLogsCol, b2bClientsCol, b2bOrdersCol, b2bOrderHistoryCol, b2bCountersRef;
         let googleReviewsState = { rating: null, reviewCount: null, snapshots: [], recentReviews: [], url: 'https://share.google/GX15aEMbOqaVjxGMs', status: 'idle' };
@@ -2875,6 +2922,7 @@
         let orderHistory = [];
         let allSuppliers = [];
         let allLosses = [];
+        let allProductReturns = [];
         let allPurchaseOrders = [];
 		let allCharges = [];
 		let allEmployees = []; // AJOUTEZ CETTE LIGNE
@@ -2917,7 +2965,7 @@ let allDailyPayments = [];
         let appRefreshTimer = null;
         const renderPending = {
             kpis: false, ingredients: false, products: false, orders: false,
-            charges: false, losses: false, purchaseOrders: false, suppliers: false,
+            charges: false, losses: false, returns: false, purchaseOrders: false, suppliers: false,
             employees: false, salaryPayments: false, dailyPayments: false, b2b: false, tasklist: false, inventaire: false, marketing: false, planning: false, logs: false
         };
         let productByIdMap = null;
@@ -3187,6 +3235,7 @@ let allDailyPayments = [];
             suppliersCol = collection(db, `artifacts/${appId}/public/data/suppliers`);
             purchaseOrdersCol = collection(db, `artifacts/${appId}/public/data/purchaseOrders`);
             lossesCol = collection(db, `artifacts/${appId}/public/data/losses`);
+            productReturnsCol = collection(db, `artifacts/${appId}/public/data/productReturns`);
             chargesCol = collection(db, `artifacts/${appId}/public/data/charges`);
             employeesCol = collection(db, `artifacts/${appId}/public/data/employees`);
             absencesCol = collection(db, `artifacts/${appId}/public/data/absences`);
@@ -3538,6 +3587,11 @@ let allDailyPayments = [];
                 allLosses.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
                 markDirty('losses', 'kpis', 'inventaire');
             });
+            trackedSnapshot('productReturns', productReturnsCol, snapshot => {
+                allProductReturns = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                allProductReturns.sort((a, b) => (toDate(b.date)?.getTime() || b.createdAt?.seconds || 0) - (toDate(a.date)?.getTime() || a.createdAt?.seconds || 0));
+                markDirty('returns', 'kpis', 'marketing');
+            });
             trackedSnapshot('charges', chargesCol, snapshot => {
                 allCharges = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allCharges.sort((a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
@@ -3690,6 +3744,7 @@ let allDailyPayments = [];
             purchases: { page: 1, size: 50 },
             orders: { page: 1, size: 50 },
             losses: { page: 1, size: 50 },
+            returns: { page: 1, size: 50 },
             charges: { page: 1, size: 50 },
             salaryPayments: { page: 1, size: 50 },
             dailyPayments: { page: 1, size: 50 },
@@ -3827,6 +3882,10 @@ let allDailyPayments = [];
                 renderLossHistory();
                 renderPending.losses = false;
             }
+            if (renderPending.returns && active === 'orders') {
+                renderReturnHistory();
+                renderPending.returns = false;
+            }
             if (renderPending.charges && active === 'charges') {
                 refreshChargesList();
                 renderPending.charges = false;
@@ -3849,6 +3908,7 @@ let allDailyPayments = [];
             }
             if (renderPending.products) {
                 populateProductSelects();
+                populateReturnProductSelect();
                 if (active === 'products') {
                     renderProducts();
                     renderPending.products = false;
@@ -6343,7 +6403,30 @@ let allDailyPayments = [];
             };
         };
 
-        const computeProfitability = ({ orders, charges, totalCogs, lossesValue, startDate, endDate }) => {
+        const productReturnDate = (ret) => ret?.date || ret?.createdAt;
+        const getFilteredProductReturns = (startDate, endDate) => {
+            if (!startDate || !endDate) return allProductReturns.slice();
+            return allProductReturns.filter((ret) => isWithinDateRange(productReturnDate(ret), startDate, endDate));
+        };
+        const productReturnAmounts = (ret, productById) => {
+            const qty = Number(ret?.quantity) || 0;
+            const unit = Number(ret?.unitPriceTtc);
+            const ttc = Number.isFinite(Number(ret?.amountTtc))
+                ? Number(ret.amountTtc)
+                : (Number.isFinite(unit) ? unit : (Number(productById.get(ret?.productId)?.price) || 0)) * qty;
+            if (Number.isFinite(Number(ret?.amountHt))) return { ttc, ht: Number(ret.amountHt) };
+            const product = productById.get(ret?.productId);
+            const ht = ttc / (1 + productVatRate(product?.type || ret?.productType));
+            return { ttc, ht };
+        };
+        const sumProductReturnAmounts = (returns, productById) => (returns || []).reduce((acc, ret) => {
+            const amounts = productReturnAmounts(ret, productById);
+            acc.ttc += amounts.ttc;
+            acc.ht += amounts.ht;
+            return acc;
+        }, { ttc: 0, ht: 0 });
+
+        const computeProfitability = ({ orders, charges, totalCogs, lossesValue, startDate, endDate, returnsHt }) => {
             const productById = getProductByIdMap();
             const ingredientById = getIngredientByIdMap();
             let salesTtc = 0;
@@ -6352,6 +6435,8 @@ let allDailyPayments = [];
                 salesTtc += Number(order.totalPrice) || 0;
                 salesHt += orderAmountExVat(order, productById);
             });
+            const returnsDeductionHt = Number(returnsHt) || 0;
+            salesHt = Math.max(0, salesHt - returnsDeductionHt);
 
             const lines = { operating: 0, payroll: 0, depreciation: 0, interest: 0, incomeTax: 0, otherCharge: 0, otherIncome: 0 };
             (charges || []).forEach((charge) => {
@@ -6402,7 +6487,7 @@ let allDailyPayments = [];
 
         // --- Info-bulles explicatives des KPI ---
         const KPI_TOOLTIPS = {
-            'kpi-total-sales': "Total des ventes TTC de la période (tickets importés de LaCaisse). Les ventes B2B (prix HT) sont incluses. Le montant HT est affiché dessous : TTC ÷ (1 + TVA du produit : 10 %, 20 % pour les surgelés).",
+            'kpi-total-sales': "Total des ventes TTC de la période (tickets importés de LaCaisse), moins les retours de produits finis. Les ventes B2B sont incluses. Le stock n'est pas modifié par un retour. Le montant HT est affiché dessous : TTC ÷ (1 + TVA du produit : 10 %, 20 % pour les surgelés).",
             'kpi-sales-midi': "Nombre de tickets encaissés avant 17h (heure de Casablanca).",
             'kpi-sales-soir': "Nombre de tickets encaissés à partir de 17h (heure de Casablanca).",
             'kpi-total-orders': "Nombre de tickets (ventes) sur la période, hors ventes B2B.",
@@ -6747,6 +6832,8 @@ let allDailyPayments = [];
                 salesEmporter += payment.notesEmporter || 0;
             });
 
+            const filteredReturns = getFilteredProductReturns(filterStartDate, filterEndDate);
+            const returnsTotals = sumProductReturnAmounts(filteredReturns, productById);
             let totalSales = 0;
             let ordersMidi = 0;
             let ordersSoir = 0;
@@ -6810,6 +6897,19 @@ let allDailyPayments = [];
                 });
             });
 
+            filteredReturns.forEach((ret) => {
+                const amounts = productReturnAmounts(ret, productById);
+                totalSales -= amounts.ttc;
+                const product = productById.get(ret.productId);
+                if (product?.type === 'B2B' || ret.productType === 'B2B') {
+                    b2bSalesTtc -= amounts.ttc;
+                    b2bTicketSales -= amounts.ttc;
+                }
+                if (product && topBuckets[product.type] && topBuckets[product.type][ret.productId]) {
+                    topBuckets[product.type][ret.productId].revenue -= amounts.ttc;
+                }
+            });
+
             const totalOrders = filteredOrders.length - b2bTickets;
 // Résultat : CA HT, food cost théorique/réel, marges, EBITDA et bénéfice net (voir computeProfitability)
 const fin = computeProfitability({
@@ -6818,7 +6918,8 @@ const fin = computeProfitability({
     totalCogs,
     lossesValue: totalLossesValue,
     startDate: filterStartDate,
-    endDate: filterEndDate
+    endDate: filterEndDate,
+    returnsHt: returnsTotals.ht
 });
 
 // Panier Moyen (Mad)
@@ -7501,6 +7602,10 @@ const operatingCharges = fin.lines.operating;
                 if (!isWithinDateRange(order.saleDate || order.createdAt, previousStart, previousEnd)) return;
                 previousSales += Number(order.totalPrice) || 0;
             });
+            getFilteredProductReturns(previousStart, previousEnd).forEach((ret) => {
+                previousSales -= productReturnAmounts(ret, getProductByIdMap()).ttc;
+            });
+            previousSales = Math.max(0, previousSales);
             let spent = 0;
             allMarketingOps.forEach((op) => {
                 const iso = marketingSpendDate(op);
@@ -7822,6 +7927,13 @@ const operatingCharges = fin.lines.operating;
                     else if (type === 'Boisson') bucket.boissons += qty;
                 });
             });
+            allProductReturns.forEach((ret) => {
+                const d = toDate(productReturnDate(ret));
+                if (!d || isNaN(d.getTime())) return;
+                const key = aiLocalDateKey(d);
+                if (!days.has(key)) return;
+                days.get(key).sales -= productReturnAmounts(ret, productById).ttc;
+            });
 
             const dayList = Array.from(days.values()).sort((a, b) => a.date.localeCompare(b.date));
             const summarizeWeekday = (weekdayIndex) => {
@@ -8053,6 +8165,10 @@ const operatingCharges = fin.lines.operating;
                 if (hasDessert) ticketsWithDessert += 1;
             });
 
+            const filteredReturns = getFilteredProductReturns(filterStartDate, filterEndDate);
+            const returnsTotals = sumProductReturnAmounts(filteredReturns, productById);
+            totalSales -= returnsTotals.ttc;
+
             const totalOrders = filteredOrders.length;
             const sortedTickets = [...ticketValues].sort((a, b) => a - b);
             const medianTicket = sortedTickets.length
@@ -8084,7 +8200,8 @@ const operatingCharges = fin.lines.operating;
                 totalCogs,
                 lossesValue: totalLossesValue,
                 startDate: filterStartDate,
-                endDate: filterEndDate
+                endDate: filterEndDate,
+                returnsHt: returnsTotals.ht
             });
             const salesHt = fin.salesHt;
             const grossMargin = fin.grossMarginTheoretical;
@@ -10730,7 +10847,61 @@ const renderOrderHistory = (history) => {
             document.getElementById('recipe-section').classList.toggle('hidden', !hasRecipe);
             document.getElementById('linked-ingredient-section').classList.toggle('hidden', hasRecipe);
         };
-        const populateProductSelects = () => { const orderSelect = document.getElementById('order-product-select'); const lossSelect = document.getElementById('loss-product-select'); const options = allProducts.map(product => `<option value="${product.id}">${product.name}</option>`).join(''); orderSelect.innerHTML = options; lossSelect.innerHTML = options; }
+        const populateProductSelects = () => { const orderSelect = document.getElementById('order-product-select'); const lossSelect = document.getElementById('loss-product-select'); const options = allProducts.map(product => `<option value="${product.id}">${product.name}</option>`).join(''); orderSelect.innerHTML = options; lossSelect.innerHTML = options; populateReturnProductSelect(); }
+        const populateReturnProductSelect = () => {
+            const select = document.getElementById('return-product-select');
+            if (!select) return;
+            const current = select.value;
+            select.innerHTML = allProducts.map(product => `<option value="${product.id}">${product.name} — ${(Number(product.price) || 0).toFixed(2)} Mad</option>`).join('');
+            if (current && allProducts.some((p) => p.id === current)) select.value = current;
+        };
+        const refreshReturnAmount = () => {
+            const productId = document.getElementById('return-product-select')?.value;
+            const qty = parseFloat(document.getElementById('return-quantity')?.value);
+            const product = allProducts.find((p) => p.id === productId);
+            const amountEl = document.getElementById('return-amount');
+            if (!amountEl || !product || !(qty > 0)) return;
+            amountEl.value = ((Number(product.price) || 0) * qty).toFixed(2);
+        };
+        const getReturnHistorySource = () => {
+            const filterValue = document.getElementById('history-date-filter')?.value || '';
+            if (!filterValue) return allProductReturns;
+            const filterDate = new Date(filterValue);
+            filterDate.setUTCHours(0, 0, 0, 0);
+            const filterTime = filterDate.getTime();
+            return allProductReturns.filter((ret) => {
+                const raw = toDate(productReturnDate(ret));
+                if (!raw) return false;
+                const d = new Date(raw);
+                d.setUTCHours(0, 0, 0, 0);
+                return d.getTime() === filterTime;
+            });
+        };
+        const renderReturnHistory = () => {
+            const container = document.getElementById('return-history-list');
+            const placeholder = document.getElementById('return-history-placeholder');
+            if (!container || !placeholder) return;
+            container.innerHTML = '';
+            const source = getReturnHistorySource();
+            const page = getPaginatedSlice('returns', source);
+            if (page.total === 0) {
+                container.appendChild(placeholder);
+                mountPaginationBar('return-history-list', 'returns', page, renderReturnHistory);
+                return;
+            }
+            const productById = getProductByIdMap();
+            page.items.forEach((ret) => {
+                const card = document.createElement('div');
+                card.className = 'bg-rose-50 p-4 rounded-xl shadow-md border-l-4 border-rose-400';
+                const dateObj = toDate(productReturnDate(ret));
+                const date = dateObj ? dateObj.toLocaleString('fr-FR') : 'Date inconnue';
+                const amounts = productReturnAmounts(ret, productById);
+                const reasonHtml = ret.reason ? `<p class="text-sm text-gray-500 italic mt-1">"${escapeHtml(ret.reason)}"</p>` : '';
+                card.innerHTML = `<div class="flex justify-between items-start"><div><p class="font-bold text-rose-800">Retour du ${date}</p><p class="text-gray-700 mt-2"><span class="font-semibold">${ret.quantity}</span> × <span class="font-semibold">${escapeHtml(ret.productName || 'Produit')}</span></p><p class="text-sm text-gray-500 mt-1">CA − ${amounts.ttc.toFixed(2)} Mad · stock inchangé</p>${reasonHtml}</div><div class="flex items-center gap-4 text-right"><p class="font-bold text-rose-700">− ${amounts.ttc.toFixed(2)} Mad</p><button data-id="${ret.id}" class="delete-return-btn text-gray-400 hover:text-red-600 transition-colors"><i class="fas fa-trash-alt"></i></button></div></div>`;
+                container.appendChild(card);
+            });
+            mountPaginationBar('return-history-list', 'returns', page, renderReturnHistory);
+        };
         document.getElementById('product-type-filter')?.addEventListener('change', () => renderProducts());
         document.getElementById('product-sort')?.addEventListener('change', () => renderProducts());
         document.getElementById('add-product-btn').addEventListener('click', () => { 
@@ -11277,6 +11448,8 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
         const handleDateFilter = () => {
             const filterValue = document.getElementById('history-date-filter').value;
             resetListPaginationPage('orders');
+            resetListPaginationPage('returns');
+            renderReturnHistory();
             if (!filterValue) {
                 renderOrderHistory(orderHistory);
                 return;
@@ -11419,6 +11592,77 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
                 } 
             } 
         });
+        // --- RETOURS PRODUITS FINIS (sans stock, CA réduit) ---
+        document.getElementById('declare-return-btn')?.addEventListener('click', () => {
+            if (!canWrite('orders')) return showToast('Permission refusée.');
+            document.getElementById('return-form')?.reset();
+            populateReturnProductSelect();
+            const dateEl = document.getElementById('return-date');
+            if (dateEl) dateEl.value = getTodayDateString();
+            const qtyEl = document.getElementById('return-quantity');
+            if (qtyEl) qtyEl.value = '1';
+            refreshReturnAmount();
+            openModal('return-modal');
+        });
+        document.getElementById('cancel-return')?.addEventListener('click', () => closeModal('return-modal'));
+        document.getElementById('return-product-select')?.addEventListener('change', refreshReturnAmount);
+        document.getElementById('return-quantity')?.addEventListener('input', refreshReturnAmount);
+        document.getElementById('return-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!canWrite('orders')) return showToast('Permission refusée.');
+            const productId = document.getElementById('return-product-select')?.value;
+            const product = allProducts.find((p) => p.id === productId);
+            const quantity = parseFloat(document.getElementById('return-quantity')?.value);
+            const amountTtc = parseFloat(document.getElementById('return-amount')?.value);
+            const dateValue = document.getElementById('return-date')?.value;
+            const reason = document.getElementById('return-reason')?.value.trim() || '';
+            if (!product) return showToast('Produit non trouvé.');
+            if (!(quantity > 0)) return showToast('La quantité doit être un nombre positif.');
+            if (!(amountTtc >= 0) || Number.isNaN(amountTtc)) return showToast('Montant du retour invalide.');
+            if (!dateValue) return showToast('Date requise.');
+            const saleDate = new Date(dateValue);
+            saleDate.setHours(12, 0, 0, 0);
+            const unitPriceTtc = Number(product.price) || 0;
+            const amountHt = amountTtc / (1 + productVatRate(product.type));
+            try {
+                await addDoc(productReturnsCol, {
+                    productId: product.id,
+                    productName: product.name,
+                    productType: product.type || '',
+                    quantity,
+                    unitPriceTtc,
+                    amountTtc: Math.round(amountTtc * 100) / 100,
+                    amountHt: Math.round(amountHt * 100) / 100,
+                    date: saleDate,
+                    reason,
+                    stockUntouched: true,
+                    createdAt: serverTimestamp()
+                });
+                logActivity('Retours', 'Création', `${product.name} · ${quantity} · −${amountTtc.toFixed(2)} Mad · stock inchangé`);
+                showToast(`Retour enregistré · CA − ${amountTtc.toFixed(2)} Mad.`);
+                closeModal('return-modal');
+            } catch (error) {
+                console.error(error);
+                showToast('Erreur lors de l\'enregistrement du retour.');
+            }
+        });
+        document.getElementById('return-history-list')?.addEventListener('click', async (e) => {
+            const deleteBtn = e.target.closest('.delete-return-btn');
+            if (!deleteBtn) return;
+            if (!canWrite('orders')) return showToast('Permission refusée.');
+            const ret = allProductReturns.find((item) => item.id === deleteBtn.dataset.id);
+            if (!ret) return;
+            if (!confirm('Annuler ce retour ?\n\nLe chiffre d\'affaires sera rétabli. Le stock reste inchangé.')) return;
+            try {
+                await deleteDoc(doc(productReturnsCol, ret.id));
+                logActivity('Retours', 'Suppression', `${ret.productName || 'Produit'} · ${ret.quantity}`);
+                showToast('Retour annulé, CA rétabli.');
+            } catch (error) {
+                console.error(error);
+                showToast('Erreur lors de l\'annulation du retour.');
+            }
+        });
+
 		// ======================
 // === SECTION RH ===
 // ======================
