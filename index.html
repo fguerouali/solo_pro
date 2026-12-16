@@ -2859,7 +2859,7 @@
         // --- IMPORTS FIREBASE ---
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, getDoc, setDoc, getDocs, serverTimestamp, writeBatch, increment, deleteField, query, orderBy, limit, where, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, getDoc, setDoc, getDocs, serverTimestamp, writeBatch, increment, deleteField, query, orderBy, limit, where, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
 
         // --- CONFIGURATION ---
@@ -2906,7 +2906,15 @@
         const auth = getAuth(app);
         const secondaryApp = getApps().some(a => a.name === 'Secondary') ? getApp('Secondary') : initializeApp(firebaseConfig, 'Secondary');
         const secondaryAuth = getAuth(secondaryApp);
-        const db = getFirestore(app);
+        let db;
+        try {
+            db = initializeFirestore(app, {
+                localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+            });
+        } catch (error) {
+            console.warn('Cache local Firestore indisponible, mode mémoire.', error);
+            db = getFirestore(app);
+        }
         const storage = getStorage(app);
 
         // --- COLLECTIONS REFS ---
@@ -3859,6 +3867,60 @@ let allDailyPayments = [];
             });
         };
 
+        const localUpsert = (list, item, sorter) => {
+            if (!item?.id || !Array.isArray(list)) return;
+            const index = list.findIndex((entry) => entry.id === item.id);
+            if (index >= 0) list[index] = { ...list[index], ...item };
+            else list.unshift(item);
+            if (typeof sorter === 'function') list.sort(sorter);
+        };
+        const localRemove = (list, id) => {
+            if (!id || !Array.isArray(list)) return;
+            const index = list.findIndex((entry) => entry.id === id);
+            if (index >= 0) list.splice(index, 1);
+        };
+        const refreshVisibleUiNow = () => {
+            if (appRefreshTimer) {
+                cancelAnimationFrame(appRefreshTimer);
+                appRefreshTimer = null;
+            }
+            const active = activeModuleId();
+            if (active === 'orders') {
+                renderPending.orders = true;
+                renderPending.losses = true;
+                renderPending.returns = true;
+            } else if (active === 'dashboard') {
+                renderPending.kpis = true;
+            } else if (active === 'charges') {
+                renderPending.charges = true;
+            } else if (active === 'products') {
+                renderPending.products = true;
+            } else if (active === 'ingredients') {
+                renderPending.ingredients = true;
+            } else if (active === 'purchases') {
+                renderPending.purchaseOrders = true;
+                renderPending.suppliers = true;
+            } else if (active === 'rh') {
+                renderPending.employees = true;
+                renderPending.salaryPayments = true;
+            } else if (active === 'finance') {
+                renderPending.dailyPayments = true;
+            } else if (active === 'b2b') {
+                renderPending.b2b = true;
+            } else if (active === 'marketing') {
+                renderPending.marketing = true;
+            } else if (active === 'planning') {
+                renderPending.planning = true;
+            } else if (active === 'logs') {
+                renderPending.logs = true;
+            } else if (active === 'inventaire') {
+                renderPending.inventaire = true;
+            } else if (active === 'tasklist') {
+                renderPending.tasklist = true;
+            }
+            flushAppRefresh();
+        };
+
         const activeModuleId = () => document.querySelector('.tab-link.active')?.dataset.tab || '';
 
         const flushAppRefresh = () => {
@@ -3875,7 +3937,21 @@ let allDailyPayments = [];
                 renderPending.purchaseOrders = false;
             }
             if (renderPending.orders && active === 'orders') {
-                renderOrderHistory(orderHistory);
+                const filterValue = document.getElementById('history-date-filter')?.value || '';
+                if (!filterValue) {
+                    renderOrderHistory(orderHistory);
+                } else {
+                    const filterDate = new Date(filterValue);
+                    filterDate.setUTCHours(0, 0, 0, 0);
+                    const filterTime = filterDate.getTime();
+                    renderOrderHistory(orderHistory.filter((order) => {
+                        const orderDateSource = order.saleDate || order.createdAt;
+                        if (!orderDateSource || typeof orderDateSource.seconds !== 'number') return false;
+                        const orderDate = new Date(orderDateSource.seconds * 1000);
+                        orderDate.setUTCHours(0, 0, 0, 0);
+                        return orderDate.getTime() === filterTime;
+                    }));
+                }
                 renderPending.orders = false;
             }
             if (renderPending.losses && active === 'orders') {
@@ -7863,6 +7939,8 @@ const operatingCharges = fin.lines.operating;
                 deleteBatch.delete(doc(marketingOpsCol, button.dataset.id));
                 deleteBatch.delete(doc(chargesCol, marketingChargeId(button.dataset.id)));
                 await deleteBatch.commit();
+                localRemove(allMarketingOps, button.dataset.id);
+                refreshVisibleUiNow();
                 logActivity('Marketing', 'Suppression', removedOp ? `${removedOp.name} · ${Number(removedOp.amount || 0).toFixed(2)} Mad` : 'Opération');
                 showToast('Opération supprimée.');
             } catch (error) {
@@ -10799,13 +10877,17 @@ const renderOrderHistory = (history) => {
             try {
                 if (id) {
                     await updateDoc(doc(ingredientsCol, id), data);
+                    localUpsert(allIngredients, { id, ...data }, (a, b) => a.name.localeCompare(b.name));
+                    refreshVisibleUiNow();
                     const inventoryResolved = await resolvePendingInventoryAfterIngredientEdit(id, data.quantity);
                     logActivity('Stock', 'Modification', `${data.name} · ${data.quantity} ${data.unit} · rendement ${data.yieldPercent} %`);
                     showToast(inventoryResolved
                         ? 'Stock corrigé et ligne d\'inventaire validée.'
                         : (yieldConverted ? 'Rendement enregistré, stock converti au poids utile.' : 'Ingrédient mis à jour !'));
                 } else {
-                    await addDoc(ingredientsCol, { ...data, createdAt: serverTimestamp() });
+                    const ingredientRef = await addDoc(ingredientsCol, { ...data, createdAt: serverTimestamp() });
+                    localUpsert(allIngredients, { id: ingredientRef.id, ...data }, (a, b) => a.name.localeCompare(b.name));
+                    refreshVisibleUiNow();
                     logActivity('Stock', 'Création', `${data.name} · ${data.quantity} ${data.unit} · rendement ${data.yieldPercent} %`);
                     showToast('Ingrédient ajouté !');
                 }
@@ -10823,6 +10905,8 @@ const renderOrderHistory = (history) => {
                 if (confirm('Voulez-vous vraiment supprimer cet ingrédient ?')) {
                     const removedIngredient = allIngredients.find((ingredient) => ingredient.id === id);
                     await deleteDoc(doc(ingredientsCol, id));
+                    localRemove(allIngredients, id);
+                    refreshVisibleUiNow();
                     logActivity('Stock', 'Suppression', removedIngredient?.name || 'Ingrédient');
                     showToast('Ingrédient supprimé.');
                 }
@@ -11239,9 +11323,12 @@ const renderOrderHistory = (history) => {
 
                 if (id) {
                     await updateDoc(doc(productsCol, id), data);
+                    localUpsert(allProducts, { id, ...data }, (a, b) => a.name.localeCompare(b.name));
                 } else {
-                    await addDoc(productsCol, {...data, createdAt: serverTimestamp()});
+                    const productRef = await addDoc(productsCol, {...data, createdAt: serverTimestamp()});
+                    localUpsert(allProducts, { id: productRef.id, ...data }, (a, b) => a.name.localeCompare(b.name));
                 }
+                refreshVisibleUiNow();
                 logActivity('Produits', id ? 'Modification' : 'Création', `${data.name} · ${Number(data.price).toFixed(2)} Mad`);
                 showToast(id ? 'Produit mis à jour !' : 'Produit créé !'); 
                 closeModal('product-modal'); 
@@ -11265,6 +11352,8 @@ const renderOrderHistory = (history) => {
                 if(confirm('Voulez-vous vraiment supprimer ce produit ?')) { 
                     const removedProduct = allProducts.find((product) => product.id === id);
                     await deleteDoc(doc(productsCol, id));
+                    localRemove(allProducts, id);
+                    refreshVisibleUiNow();
                     logActivity('Produits', 'Suppression', removedProduct?.name || 'Produit');
                     showToast('Produit supprimé.'); 
                 } 
@@ -11386,16 +11475,20 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
 
             // Vente composée uniquement de produits de type B2B : canal « B2B » (exclue des tickets, panier moyen et services).
             const isB2BSale = currentOrder.every(orderItem => allProducts.find(p => p.id === orderItem.id)?.type === 'B2B');
-            batch.set(doc(ordersCol), { 
-                items: currentOrder, 
+            const saleRef = doc(ordersCol);
+            const salePayload = { 
+                items: currentOrder.map((item) => ({ ...item })), 
                 totalPrice: totalPrice, // Utilise le total de l'input
                 createdAt: serverTimestamp(),
                 saleDate: saleDate,
                 ...(isB2BSale ? { salesChannel: B2B_SALES_CHANNEL } : {})
-            }); 
+            };
+            batch.set(saleRef, salePayload); 
             
             try { 
                 await batch.commit();
+                localUpsert(orderHistory, { id: saleRef.id, ...salePayload, createdAt: { seconds: Math.floor(Date.now() / 1000) } }, (a, b) => (b.saleDate?.seconds || b.createdAt?.seconds || 0) - (a.saleDate?.seconds || a.createdAt?.seconds || 0));
+                refreshVisibleUiNow();
                 const saleSummary = currentOrder.map((item) => `${item.quantity}× ${item.name}`).join(', ');
                 logActivity('Ventes', 'Création', `${saleSummary} · ${totalPrice.toFixed(2)} Mad`);
                 showToast('Vente validée, stock mis à jour !'); 
@@ -11435,6 +11528,8 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
                     batch.delete(doc(ordersCol, orderId)); 
                     try { 
                         await batch.commit();
+                        localRemove(orderHistory, orderId);
+                        refreshVisibleUiNow();
                         logActivity('Ventes', 'Suppression', `Vente ${Number(order.totalPrice || 0).toFixed(2)} Mad · ${formatDateToDDMMYYYY(order.saleDate || order.createdAt).split(' à ')[0]}`);
                         showToast("Vente supprimée et stock restauré."); 
                     } catch (error) { 
@@ -11539,9 +11634,12 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
                     
 
             if (success) { 
-                batch.set(doc(lossesCol), lossData); 
+                const lossRef = doc(lossesCol);
+                batch.set(lossRef, lossData); 
                 try { 
                     await batch.commit();
+                    localUpsert(allLosses, { id: lossRef.id, ...lossData, createdAt: { seconds: Math.floor(Date.now() / 1000) } }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                    refreshVisibleUiNow();
                     logActivity('Pertes', 'Création', `${lossData.itemName || 'Perte'} · ${quantity}${lossData.unit ? ' ' + lossData.unit : ''} · ${reason || ''}`.trim());
                     showToast('Perte enregistrée et stock mis à jour !'); 
                     closeModal('loss-modal'); 
@@ -11583,6 +11681,8 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
                     
                     try { 
                         await batch.commit();
+                        localRemove(allLosses, lossId);
+                        refreshVisibleUiNow();
                         logActivity('Pertes', 'Suppression', `${loss.itemName || 'Perte'} · ${loss.quantity}`);
                         showToast("Perte annulée et stock restauré."); 
                     } catch (error) { 
@@ -11625,7 +11725,7 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
             const unitPriceTtc = Number(product.price) || 0;
             const amountHt = amountTtc / (1 + productVatRate(product.type));
             try {
-                await addDoc(productReturnsCol, {
+                const returnPayload = {
                     productId: product.id,
                     productName: product.name,
                     productType: product.type || '',
@@ -11637,7 +11737,10 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
                     reason,
                     stockUntouched: true,
                     createdAt: serverTimestamp()
-                });
+                };
+                const returnRef = await addDoc(productReturnsCol, returnPayload);
+                localUpsert(allProductReturns, { id: returnRef.id, ...returnPayload, createdAt: { seconds: Math.floor(Date.now() / 1000) } }, (a, b) => (toDate(b.date)?.getTime() || b.createdAt?.seconds || 0) - (toDate(a.date)?.getTime() || a.createdAt?.seconds || 0));
+                refreshVisibleUiNow();
                 logActivity('Retours', 'Création', `${product.name} · ${quantity} · −${amountTtc.toFixed(2)} Mad · stock inchangé`);
                 showToast(`Retour enregistré · CA − ${amountTtc.toFixed(2)} Mad.`);
                 closeModal('return-modal');
@@ -11655,6 +11758,8 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
             if (!confirm('Annuler ce retour ?\n\nLe chiffre d\'affaires sera rétabli. Le stock reste inchangé.')) return;
             try {
                 await deleteDoc(doc(productReturnsCol, ret.id));
+                localRemove(allProductReturns, ret.id);
+                refreshVisibleUiNow();
                 logActivity('Retours', 'Suppression', `${ret.productName || 'Produit'} · ${ret.quantity}`);
                 showToast('Retour annulé, CA rétabli.');
             } catch (error) {
@@ -12837,12 +12942,15 @@ document.getElementById('b2b-client-form')?.addEventListener('submit', async (e)
     try {
         if (id) {
             await updateDoc(doc(b2bClientsCol, id), data);
+            localUpsert(allB2bClients, { id, ...data }, (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr'));
             logActivity('B2B', 'Modification', `Client ${name}`);
         } else {
             data.createdAt = serverTimestamp();
-            await addDoc(b2bClientsCol, data);
+            const clientRef = await addDoc(b2bClientsCol, data);
+            localUpsert(allB2bClients, { id: clientRef.id, ...data }, (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr'));
             logActivity('B2B', 'Création', `Client ${name}`);
         }
+        refreshVisibleUiNow();
         closeModal('b2b-client-modal');
         showToast('Client enregistré.');
     } catch (error) {
@@ -12972,6 +13080,8 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
                 after: updatedOrder
             });
             await batch.commit();
+            localUpsert(allB2bOrders, updatedOrder, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
+            refreshVisibleUiNow();
             const clientName = getB2bClient(clientId)?.name || '';
             logActivity('B2B', 'Modification', `${existing.orderNumber || ''} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
             closeModal('b2b-order-modal');
@@ -13026,6 +13136,8 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
             after: createdOrder
         });
         await batch.commit();
+        localUpsert(allB2bOrders, createdOrder, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
+        refreshVisibleUiNow();
         const clientName = getB2bClient(clientId)?.name || '';
         logActivity('B2B', 'Commande', `${orderNumber} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
         closeModal('b2b-order-modal');
@@ -13109,6 +13221,8 @@ document.getElementById('b2b-orders-list')?.addEventListener('click', async (e) 
                 after: null
             });
             await batch.commit();
+            localRemove(allB2bOrders, order.id);
+            refreshVisibleUiNow();
             logActivity('B2B', 'Suppression', `Commande ${order.orderNumber || ''}`);
             showToast(order.stockDeducted ? 'Commande supprimée, stock restauré.' : 'Commande supprimée.');
         } catch (error) {
@@ -13858,10 +13972,14 @@ document.getElementById('daily-payment-form').addEventListener('submit', async (
         
         if (existingPayment) {
             await updateDoc(doc(dailyPaymentsCol, existingPayment.id), data);
+            localUpsert(allDailyPayments, { id: existingPayment.id, ...data }, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
+            refreshVisibleUiNow();
             logActivity('Finance', 'Modification', `Déclaration du ${dateValue.split('-').reverse().join('/')} · ventes ${totalSales.toFixed(2)} Mad`);
             showToast('Déclaration mise à jour !');
         } else {
-            await addDoc(dailyPaymentsCol, data);
+            const paymentRef = await addDoc(dailyPaymentsCol, data);
+            localUpsert(allDailyPayments, { id: paymentRef.id, ...data }, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
+            refreshVisibleUiNow();
             logActivity('Finance', 'Création', `Déclaration du ${dateValue.split('-').reverse().join('/')} · ventes ${totalSales.toFixed(2)} Mad`);
             showToast('Déclaration enregistrée !');
         }
@@ -13899,6 +14017,8 @@ document.getElementById('daily-payments-list').addEventListener('click', async (
                 const removedPayment = allDailyPayments.find((payment) => payment.id === paymentId);
                 const removedPaymentDate = toDate(removedPayment?.date);
                 await deleteDoc(doc(dailyPaymentsCol, paymentId));
+                localRemove(allDailyPayments, paymentId);
+                refreshVisibleUiNow();
                 logActivity('Finance', 'Suppression', `Déclaration du ${removedPaymentDate ? formatDateToDDMMYYYY(removedPaymentDate).split(' à ')[0] : ''}`);
                 showToast('Déclaration supprimée.');
             } catch (error) {
@@ -14532,7 +14652,7 @@ document.getElementById('charge-form').addEventListener('submit', async (e) => {
     chargeDate.setHours(12, 0, 0, 0); 
 
     try {
-        await addDoc(chargesCol, {
+        const chargeRef = await addDoc(chargesCol, {
             name: name,
             category: chargeType,
             tagged: true,
@@ -14540,6 +14660,8 @@ document.getElementById('charge-form').addEventListener('submit', async (e) => {
             date: chargeDate,
             createdAt: serverTimestamp()
         });
+        localUpsert(allCharges, { id: chargeRef.id, name, category: chargeType, tagged: true, amount, date: chargeDate, createdAt: { seconds: Math.floor(Date.now() / 1000) } }, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
+        refreshVisibleUiNow();
 
         logActivity('Charges', 'Création', `${name} · ${amount.toFixed(2)} Mad`);
         showToast('Charge enregistrée !');
@@ -14617,6 +14739,8 @@ document.getElementById('charge-tag-form').addEventListener('submit', async (e) 
             tagged: true,
             autoTagged: false
         });
+        localUpsert(allCharges, { id: chargeId, category: chargeType, name, tagged: true, autoTagged: false });
+        refreshVisibleUiNow();
         logActivity('Charges', 'Modification', `${name} · ${Number(charge.amount || 0).toFixed(2)} Mad`);
         showToast('Charge étiquetée !');
         closeModal('charge-tag-modal');
@@ -14642,6 +14766,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
             try {
                 const removedCharge = allCharges.find((charge) => charge.id === chargeId);
                 await deleteDoc(doc(chargesCol, chargeId));
+                localRemove(allCharges, chargeId);
+                refreshVisibleUiNow();
                 logActivity('Charges', 'Suppression', `${removedCharge?.name || 'Charge'} · ${Number(removedCharge?.amount || 0).toFixed(2)} Mad`);
                 showToast("Charge supprimée.");
             } catch (error) {
@@ -14653,7 +14779,7 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
 });
 // ^ ^ ^ **FIN DE L'AJOUT** ^ ^ ^
         // --- FOURNISSEURS & ACHATS ---
-        document.getElementById('add-supplier-btn').addEventListener('click', () => { document.getElementById('supplier-modal-title').textContent = 'Ajouter un Fournisseur'; document.getElementById('supplier-form').reset(); document.getElementById('supplier-id').value = ''; openModal('supplier-modal'); }); document.getElementById('cancel-supplier').addEventListener('click', () => closeModal('supplier-modal')); document.getElementById('supplier-form').addEventListener('submit', async e => { e.preventDefault(); const id = document.getElementById('supplier-id').value; const data = { name: document.getElementById('supplier-name').value, contact: document.getElementById('supplier-contact').value }; try { if (id) await updateDoc(doc(suppliersCol, id), data); else await addDoc(suppliersCol, data); logActivity('Achats', id ? 'Modification' : 'Création', `Fournisseur ${data.name}`); showToast(id ? 'Fournisseur mis à jour' : 'Fournisseur ajouté'); closeModal('supplier-modal'); } catch(error) { showToast('Erreur'); } }); document.getElementById('suppliers-list').addEventListener('click', async e => { const target = e.target.closest('button'); if (!target) return; const id = target.dataset.id; if (target.classList.contains('delete-supplier-btn')) { if (confirm('Supprimer ce fournisseur ?')) { const supplier = allSuppliers.find(s => s.id === id); await deleteDoc(doc(suppliersCol, id)); logActivity('Achats', 'Suppression', `Fournisseur ${supplier?.name || ''}`); } } else if (target.classList.contains('edit-supplier-btn')) { const sup = allSuppliers.find(s => s.id === id); document.getElementById('supplier-id').value = id; document.getElementById('supplier-name').value = sup.name; document.getElementById('supplier-contact').value = sup.contact; openModal('supplier-modal'); } });
+        document.getElementById('add-supplier-btn').addEventListener('click', () => { document.getElementById('supplier-modal-title').textContent = 'Ajouter un Fournisseur'; document.getElementById('supplier-form').reset(); document.getElementById('supplier-id').value = ''; openModal('supplier-modal'); }); document.getElementById('cancel-supplier').addEventListener('click', () => closeModal('supplier-modal')); document.getElementById('supplier-form').addEventListener('submit', async e => { e.preventDefault(); const id = document.getElementById('supplier-id').value; const data = { name: document.getElementById('supplier-name').value, contact: document.getElementById('supplier-contact').value }; try { if (id) { await updateDoc(doc(suppliersCol, id), data); localUpsert(allSuppliers, { id, ...data }); } else { const supplierRef = await addDoc(suppliersCol, data); localUpsert(allSuppliers, { id: supplierRef.id, ...data }); } refreshVisibleUiNow(); logActivity('Achats', id ? 'Modification' : 'Création', `Fournisseur ${data.name}`); showToast(id ? 'Fournisseur mis à jour' : 'Fournisseur ajouté'); closeModal('supplier-modal'); } catch(error) { showToast('Erreur'); } }); document.getElementById('suppliers-list').addEventListener('click', async e => { const target = e.target.closest('button'); if (!target) return; const id = target.dataset.id; if (target.classList.contains('delete-supplier-btn')) { if (confirm('Supprimer ce fournisseur ?')) { const supplier = allSuppliers.find(s => s.id === id); await deleteDoc(doc(suppliersCol, id)); localRemove(allSuppliers, id); refreshVisibleUiNow(); logActivity('Achats', 'Suppression', `Fournisseur ${supplier?.name || ''}`); } } else if (target.classList.contains('edit-supplier-btn')) { const sup = allSuppliers.find(s => s.id === id); document.getElementById('supplier-id').value = id; document.getElementById('supplier-name').value = sup.name; document.getElementById('supplier-contact').value = sup.contact; openModal('supplier-modal'); } });
         const populateSupplierSelects = () => { 
             const select = document.getElementById('po-supplier-select'); 
             select.innerHTML = '<option value="">Choisir...</option>'; 
@@ -14950,6 +15076,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                             });
                             batch.update(doc(purchaseOrdersCol, poId), data);
                             await batch.commit();
+                            localUpsert(allPurchaseOrders, { id: poId, ...data }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                            refreshVisibleUiNow();
                             const supplierName = allSuppliers.find(s => s.id === supplierId)?.name || '';
                             logActivity('Achats', 'Modification', `Commande reçue ${orderNumber || ''} ${supplierName} · ${totalCost.toFixed(2)} Mad · stock ajusté`.replace(/\s+/g, ' ').trim());
                             showToast(missingIngredients.length
@@ -14957,6 +15085,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                                 : 'Commande mise à jour, stock ajusté');
                         } else {
                             await updateDoc(doc(purchaseOrdersCol, poId), data);
+                            localUpsert(allPurchaseOrders, { id: poId, ...data }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                            refreshVisibleUiNow();
                             const supplierName = allSuppliers.find(s => s.id === supplierId)?.name || '';
                             logActivity('Achats', 'Modification', `Commande ${orderNumber || ''} ${supplierName} · ${totalCost.toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
                             showToast('Commande fournisseur mise à jour');
@@ -14968,7 +15098,9 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                         if (paymentStatus === 'paid') {
                              data.paidAt = serverTimestamp(); // Add paidAt timestamp if created as paid
                         }
-                        await addDoc(purchaseOrdersCol, data);
+                        const poRef = await addDoc(purchaseOrdersCol, data);
+                        localUpsert(allPurchaseOrders, { id: poRef.id, ...data, createdAt: { seconds: Math.floor(Date.now() / 1000) } }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                        refreshVisibleUiNow();
                         const supplierName = allSuppliers.find(s => s.id === supplierId)?.name || '';
                         logActivity('Achats', 'Création', `Commande ${orderNumber || ''} ${supplierName} · ${totalCost.toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
                         showToast('Commande fournisseur créée');
@@ -15050,6 +15182,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                 });
                 batch.update(doc(purchaseOrdersCol, poId), { status: 'received', receivedAt: serverTimestamp(), items: receivedItems }); 
                 await batch.commit();
+                localUpsert(allPurchaseOrders, { id: poId, status: 'received', receivedAt: { seconds: Math.floor(Date.now() / 1000) }, items: receivedItems }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                refreshVisibleUiNow();
                 const receivedSupplier = allSuppliers.find(s => s.id === purchaseOrder.supplierId)?.name || '';
                 logActivity('Achats', 'Réception', `Commande ${purchaseOrder.orderNumber || ''} ${receivedSupplier} · ${Number(purchaseOrder.totalCost || 0).toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
                 showToast(isChargeOrder ? 'Charge enregistrée (stock inchangé).' : 'Stock mis à jour !');
@@ -15075,6 +15209,8 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                 }
             }
             await deleteDoc(doc(purchaseOrdersCol, poId));
+            localRemove(allPurchaseOrders, poId);
+            refreshVisibleUiNow();
             const deletedSupplier = allSuppliers.find(s => s.id === poToDelete?.supplierId)?.name || '';
             logActivity('Achats', 'Suppression', `Commande ${poToDelete?.orderNumber || ''} ${deletedSupplier} · ${Number(poToDelete?.totalCost || 0).toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
             showToast('Commande fournisseur supprimée.'); 
@@ -15833,6 +15969,8 @@ document.getElementById('api-import-form').addEventListener('submit', async (e) 
                 }
 
                 await batch.commit();
+                selectedIds.forEach((orderId) => localRemove(orderHistory, orderId));
+                refreshVisibleUiNow();
                 logActivity('Ventes', 'Suppression', `${selectedIds.length} ventes supprimées, stock restauré`);
                 showToast(`${selectedIds.length} ventes supprimées et stock restauré avec succès.`);
                 
