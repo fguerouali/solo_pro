@@ -3607,7 +3607,7 @@ let allDailyPayments = [];
                 if (!snapshot.metadata?.fromCache) { tpeSyncState.charges = true; poChargeSyncState.charges = true; }
                 scheduleTpeCommissionSync();
                 schedulePurchaseChargeSync();
-                markDirty('charges', 'kpis');
+                markDirty('charges', 'kpis', 'marketing');
             });
             trackedSnapshot('employees', employeesCol, snapshot => {
                 allEmployees = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -7682,11 +7682,21 @@ const operatingCharges = fin.lines.operating;
                 previousSales -= productReturnAmounts(ret, getProductByIdMap()).ttc;
             });
             previousSales = Math.max(0, previousSales);
+            const currentEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+            currentEnd.setHours(23, 59, 59, 999);
             let spent = 0;
             allMarketingOps.forEach((op) => {
                 const iso = marketingSpendDate(op);
                 if (!iso.startsWith(currentKey)) return;
                 spent += Number(op.amount) || 0;
+            });
+            // Charges Marketing saisies à la main (ou achat marqué Marketing), hors charges auto des opérations déjà comptées.
+            allCharges.forEach((charge) => {
+                if (charge?.type === MARKETING_CHARGE_TYPE || charge?.marketingOpId) return;
+                const category = getChargeDisplayCategory(charge);
+                if (category !== 'Marketing' && charge?.category !== 'Marketing') return;
+                if (!isWithinDateRange(charge.date || charge.createdAt, currentStart, currentEnd)) return;
+                spent += Number(charge.amount) || 0;
             });
             const cap = previousSales * 0.05;
             const remaining = cap - spent;
@@ -7718,7 +7728,7 @@ const operatingCharges = fin.lines.operating;
                     <div class="rounded-xl bg-gray-50 p-4">
                         <p class="text-xs font-semibold uppercase tracking-widest text-gray-400">${remainingTitle}</p>
                         <p class="text-2xl font-bold mt-1 ${remainingClass}">${formatKpiMoney(remainingValue)}</p>
-                        <p class="text-xs text-gray-500 mt-1">Vidéo comptée à sa date de début, collaboration à sa publication, y compris les opérations à venir.</p>
+                        <p class="text-xs text-gray-500 mt-1">Opérations du mois + charges saisies en type Marketing (sans double compter les charges auto).</p>
                     </div>
                 </div>`;
         };
@@ -11897,7 +11907,7 @@ const B2B_BREW_BROTHERS_SEED_ORDERS = [
         orderNumber: 'CMD-BB-00001',
         blNumber: 'DN-BB-00001',
         date: '2026-12-04',
-        notes: 'Import BL · Produits livrés sans chips.',
+        notes: 'Import BL',
         items: [
             { label: 'Panuozzo Bresaola', quantity: 5 },
             { label: 'Panuozzo Tonno & oignons confits', quantity: 5 },
@@ -11909,7 +11919,7 @@ const B2B_BREW_BROTHERS_SEED_ORDERS = [
         orderNumber: 'CMD-BB-00002',
         blNumber: 'DN-BB-00002',
         date: '2026-12-05',
-        notes: 'Import BL · Produits livrés sans chips.',
+        notes: 'Import BL',
         items: [
             { label: 'Panuozzo Bresaola', quantity: 5 },
             { label: 'Panuozzo Tonno & oignons confits', quantity: 5 },
@@ -11922,7 +11932,7 @@ const B2B_BREW_BROTHERS_SEED_ORDERS = [
         orderNumber: 'CMD-BB-00003',
         blNumber: 'DN-BB-00003',
         date: '2026-12-08',
-        notes: 'Import BL · Produits livrés sans chips.',
+        notes: 'Import BL',
         items: [
             { label: 'Panuozzo Tonno & oignons confits', quantity: 4 },
             { label: 'Panuozzo Bresaola', quantity: 4 },
@@ -12383,7 +12393,7 @@ const buildB2bDocumentHtml = (order, docType) => {
         ? `<tr><th>Désignation</th><th class="num">Qté</th></tr>`
         : `<tr><th>Désignation</th><th class="num">Qté</th><th class="num">PU HT (DH)</th><th class="num">Total HT (DH)</th></tr>`;
     const extra = isBl
-        ? `<p class="note">Durée de conservation : 1 jour. Produits livrés sans chips.</p>
+        ? `<p class="note">Durée de conservation : 1 jour.</p>
            <div class="sign-lines">Livré par : __________________________<br>Réceptionné par (nom et signature) : __________________________</div>`
         : `<div class="totals">
              <div><strong>Total HT :</strong> ${formatB2bDh(order.totalHt)} DH</div>
