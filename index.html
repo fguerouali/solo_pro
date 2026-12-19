@@ -7324,6 +7324,7 @@ const operatingCharges = fin.lines.operating;
                     else if (day.weather?.hot) addBadge(badges, `Chaud${day.weather.tempMax ? ` ${Math.round(day.weather.tempMax)}°` : ''}`, 'bg-orange-100 text-orange-800');
                     else addBadge(badges, 'Météo calme', 'bg-gray-100 text-gray-700');
                     if (day.holiday) addBadge(badges, day.holiday, 'bg-rose-100 text-rose-800');
+                    (day.school || []).forEach((item) => addBadge(badges, item.label, item.key === 'mission' ? 'bg-indigo-100 text-indigo-800' : 'bg-sky-100 text-sky-800'));
                     if (day.match) addBadge(badges, day.match.text, 'bg-emerald-100 text-emerald-800');
                     (day.marketing || []).forEach((item) => {
                         const tone = item.role === 'publish' ? 'bg-orange-100 text-orange-800' : (item.key === 'video' ? 'bg-violet-100 text-violet-800' : 'bg-amber-100 text-amber-800');
@@ -7402,6 +7403,20 @@ const operatingCharges = fin.lines.operating;
                     }
                     card.appendChild(line);
                 });
+                (day.school || []).forEach((item) => {
+                    const impact = data.schoolImpact?.[item.key];
+                    const line = document.createElement('p');
+                    line.className = 'text-xs text-gray-500 mt-3';
+                    const label = item.key === 'mission' ? 'Vacances mission française' : 'Vacances écoles publiques';
+                    if (impact?.measured) {
+                        const ticketSign = impact.tickets > 0 ? '+' : '';
+                        const pizzaSign = impact.pizzas > 0 ? '+' : '';
+                        line.textContent = `${label} : effet observé ${ticketSign}${impact.tickets} tickets, ${pizzaSign}${impact.pizzas} pizzas (sur ${impact.days} jours)`;
+                    } else {
+                        line.textContent = `${label} : effet pas encore mesurable`;
+                    }
+                    card.appendChild(line);
+                });
                 grid.appendChild(card);
             });
             bodyEl.replaceChildren(grid);
@@ -7413,13 +7428,13 @@ const operatingCharges = fin.lines.operating;
             if (!data.weatherOk) limits.push('météo indisponible');
             if (!data.footballOk) limits.push('calendrier des matchs indisponible');
             if (data.marketingDays) limits.push(`${data.marketingDays} jours marketing écartés du jour normal`);
-            noteEl.textContent = `Calculé sur ${data.trainedDays} jours ouverts, hors lundis et hors Ramadan 2026. Les jours fériés marocains sont pris en compte.${limits.length ? ` ${limits.join(', ')}.` : ''}`;
+            noteEl.textContent = `Calculé sur ${data.trainedDays} jours ouverts, hors lundis et hors Ramadan 2026. Les jours fériés marocains et les vacances scolaires (écoles publiques et mission française de Casablanca) sont pris en compte.${limits.length ? ` ${limits.join(', ')}.` : ''}`;
         };
 
         let forecastRunning = false;
         const showCachedForecast = () => {
             try {
-                const cached = JSON.parse(sessionStorage.getItem('solo-forecast-cache-v10') || 'null');
+                const cached = JSON.parse(sessionStorage.getItem('solo-forecast-cache-v11') || 'null');
                 if (cached && cached.data) renderForecast(cached.data);
             } catch (error) {
                 console.warn('Cache prévision illisible', error);
@@ -7452,7 +7467,7 @@ const operatingCharges = fin.lines.operating;
                 const payload = await response.json().catch(() => ({}));
                 if (!response.ok) throw new Error(payload.message || 'Erreur de prévision');
                 try {
-                    sessionStorage.setItem('solo-forecast-cache-v10', JSON.stringify({ signature, data: payload.data }));
+                    sessionStorage.setItem('solo-forecast-cache-v11', JSON.stringify({ signature, data: payload.data }));
                 } catch (error) {
                     console.warn('Cache prévision non enregistré', error);
                 }

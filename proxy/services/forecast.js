@@ -84,6 +84,55 @@ function holidayName(dateStr) {
     return FIXED_HOLIDAYS[monthDay] || '';
 }
 
+// Jours sans classe, bornes incluses. Les étés avant la fin des cours officielle sont approximés au 1er juillet.
+const SCHOOL_HOLIDAYS = {
+    public: [
+        { start: '2025-07-01', end: '2025-09-07', label: 'Grandes vacances' },
+        { start: '2025-10-19', end: '2025-10-26', label: '1re période' },
+        { start: '2025-12-07', end: '2025-12-14', label: '2e période' },
+        { start: '2026-01-25', end: '2026-02-01', label: 'mi-année' },
+        { start: '2026-03-15', end: '2026-03-22', label: '3e période' },
+        { start: '2026-05-03', end: '2026-05-10', label: '4e période' },
+        { start: '2026-07-01', end: '2026-09-06', label: 'Grandes vacances' },
+        { start: '2026-10-18', end: '2026-10-25', label: '1re période' },
+        { start: '2026-12-06', end: '2026-12-13', label: '2e période' },
+        { start: '2027-01-24', end: '2027-01-31', label: 'mi-année' },
+        { start: '2027-03-21', end: '2027-03-28', label: '3e période' },
+        { start: '2027-05-09', end: '2027-05-16', label: '4e période' },
+        { start: '2027-07-01', end: '2027-09-05', label: 'Grandes vacances' }
+    ],
+    mission: [
+        { start: '2025-07-05', end: '2025-09-01', label: 'Grandes vacances' },
+        { start: '2025-10-18', end: '2025-11-02', label: 'Toussaint' },
+        { start: '2025-12-20', end: '2026-01-04', label: 'Noël' },
+        { start: '2026-02-21', end: '2026-03-08', label: 'Hiver' },
+        { start: '2026-04-25', end: '2026-05-10', label: 'Printemps' },
+        { start: '2026-07-04', end: '2026-09-01', label: 'Grandes vacances' },
+        { start: '2026-10-17', end: '2026-11-01', label: 'Toussaint' },
+        { start: '2026-12-19', end: '2027-01-03', label: 'Noël' },
+        { start: '2027-02-20', end: '2027-03-07', label: 'Hiver' },
+        { start: '2027-04-24', end: '2027-05-09', label: 'Printemps' },
+        { start: '2027-07-03', end: '2027-09-01', label: 'Grandes vacances' }
+    ]
+};
+
+function schoolHolidayPeriod(system, dateStr) {
+    return SCHOOL_HOLIDAYS[system].find((period) => period.start <= dateStr && dateStr <= period.end) || null;
+}
+
+function schoolLevel(row) {
+    return (row?.schoolPublic ? 1 : 0) + (row?.schoolMission ? 2 : 0);
+}
+
+function schoolBadges(date) {
+    const badges = [];
+    const publicPeriod = schoolHolidayPeriod('public', date);
+    const missionPeriod = schoolHolidayPeriod('mission', date);
+    if (publicPeriod) badges.push({ key: 'public', label: `Vacances écoles publiques (${publicPeriod.label})` });
+    if (missionPeriod) badges.push({ key: 'mission', label: `Vacances mission française (${missionPeriod.label})` });
+    return badges;
+}
+
 function casablancaToday() {
     return new Intl.DateTimeFormat('en-CA', {
         timeZone: TIMEZONE,
@@ -513,7 +562,9 @@ function enrichDays(days, weatherByDate, fixturesByDate, campaigns = []) {
             matchSoir: matchSlot(matches, 'soir'),
             marketingVideo: campaignOnDate(campaigns, day.date, 'video'),
             marketingCollab: campaignOnDate(campaigns, day.date, 'collab'),
-            holiday: holidayName(day.date)
+            holiday: holidayName(day.date),
+            schoolPublic: Boolean(schoolHolidayPeriod('public', day.date)),
+            schoolMission: Boolean(schoolHolidayPeriod('mission', day.date))
         };
     });
 }
@@ -557,9 +608,9 @@ function marketingPredicate(tomorrow) {
 
 function predictTarget(training, target, tomorrow) {
     const sameDow = training.filter((row) => row.dow === tomorrow.dow);
-    const ordinary = sameDow.filter((row) => marketingLevel(row) === 0 && !row.holiday);
+    const ordinary = sameDow.filter((row) => marketingLevel(row) === 0 && !row.holiday && schoolLevel(row) === 0);
     const poolSource = ordinary.length >= 4 ? ordinary : sameDow;
-    const calm = poolSource.filter((row) => !row.rain && !row.hot && slotLevel(row, target) === 0 && marketingLevel(row) === 0 && !row.holiday);
+    const calm = poolSource.filter((row) => !row.rain && !row.hot && slotLevel(row, target) === 0 && marketingLevel(row) === 0 && !row.holiday && schoolLevel(row) === 0);
     const normalTraining = training.filter((row) => marketingLevel(row) === 0);
     const pool = calm.length >= 4 ? calm : (poolSource.length >= 4 ? poolSource : (normalTraining.length >= 4 ? normalTraining : training));
     const baseline = median(pool.map((row) => row[target]));
@@ -576,6 +627,13 @@ function predictTarget(training, target, tomorrow) {
     if (tomorrow.holiday) {
         const holidaySet = sameDow.filter((row) => row.holiday).length >= 2 ? sameDow : training;
         adjustment += conditionalDelta(holidaySet, target, (row) => Boolean(row.holiday));
+    }
+    const school = schoolLevel(tomorrow);
+    if (school) {
+        const exactSchool = (row) => schoolLevel(row) === school;
+        const schoolSet = sameDow.filter(exactSchool).length >= 2 ? sameDow : training;
+        if (schoolSet.filter(exactSchool).length >= 2) adjustment += conditionalDelta(schoolSet, target, exactSchool);
+        else adjustment += conditionalDelta(schoolSet, target, (row) => schoolLevel(row) > 0);
     }
     const marketingMatch = marketingPredicate(tomorrow);
     if (marketingMatch) {
@@ -632,7 +690,9 @@ function forecastOneDay(date, horizon, training, context) {
         matchSoir: matchSlot(matches, 'soir'),
         marketingVideo: campaignOnDate(campaigns, date, 'video'),
         marketingCollab: campaignOnDate(campaigns, date, 'collab'),
-        holiday: holidayName(date)
+        holiday: holidayName(date),
+        schoolPublic: Boolean(schoolHolidayPeriod('public', date)),
+        schoolMission: Boolean(schoolHolidayPeriod('mission', date))
     };
     const slots = {};
     for (const target of TARGETS) slots[target] = predictTarget(training, target, dayContext);
@@ -646,6 +706,7 @@ function forecastOneDay(date, horizon, training, context) {
         },
         match: describeMatch(matches),
         holiday: dayContext.holiday || '',
+        school: schoolBadges(date),
         marketing: marketingBadges(date, dayContext, campaigns),
         surPlace: { midi: slots.surPlaceMidi, soir: slots.surPlaceSoir },
         livraison: { midi: slots.livraisonMidi, soir: slots.livraisonSoir },
@@ -688,6 +749,11 @@ function buildForecast(days, context) {
             collab: measureMarketing(training, (row) => row.marketingCollab)
         },
         marketingDays: training.filter((row) => marketingLevel(row) > 0).length,
+        schoolImpact: {
+            public: measureMarketing(training, (row) => row.schoolPublic),
+            mission: measureMarketing(training, (row) => row.schoolMission)
+        },
+        schoolDays: training.filter((row) => schoolLevel(row) > 0).length,
         backcastDays: context.backcastDays || 0,
         knownTickets: context.knownTickets || 0,
         shareMidi: context.shareMidi || 0,
