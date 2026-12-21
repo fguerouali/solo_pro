@@ -2666,6 +2666,15 @@
         </div>
     </div>
 
+    <div id="po-history-modal" class="modal fixed z-10 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-2xl">
+            <h3 class="text-xl font-semibold mb-1 text-gray-800">Historique de la commande</h3>
+            <p id="po-history-subtitle" class="text-sm text-gray-500 mb-4"></p>
+            <div id="po-history-list" class="space-y-3 max-h-[60vh] overflow-y-auto"></div>
+            <div class="mt-6 flex justify-end"><button type="button" class="btn-secondary" id="close-po-history">Fermer</button></div>
+        </div>
+    </div>
+
     <div id="return-modal" class="modal fixed z-10 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
         <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg">
             <h3 class="text-xl font-semibold mb-2 text-gray-800">Déclarer un retour</h3>
@@ -2859,7 +2868,7 @@
         // --- IMPORTS FIREBASE ---
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, getDoc, setDoc, getDocs, serverTimestamp, writeBatch, increment, deleteField, query, orderBy, limit, where, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, getDoc, setDoc, getDocs, serverTimestamp, writeBatch, increment, deleteField, query, orderBy, limit, where, runTransaction, arrayUnion } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
 
         // --- CONFIGURATION ---
@@ -4166,7 +4175,7 @@ let allDailyPayments = [];
             activityLogsListenerStarted = true;
             trackedSnapshot('logs', query(activityLogsCol, orderBy('createdAt', 'desc'), limit(400)), (snapshot) => {
                 allActivityLogs = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
-                markDirty('logs');
+                markDirty('logs', 'purchaseOrders');
             }, (error) => console.error('Logs illisibles', error));
         };
 
@@ -10572,6 +10581,92 @@ const renderOrderHistory = (history) => {
             window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
         };
         
+        const poMoney = (value) => `${(Number(value) || 0).toFixed(2)} Mad`;
+        const poSupplierName = (id) => allSuppliers.find(s => s.id === id)?.name || 'Fournisseur inconnu';
+        const poPaymentLabel = (status) => (status === 'paid' ? 'Payé' : 'Non payé');
+
+        const purchaseOrderChanges = (before, after, newInvoice) => {
+            const changes = [];
+            if (before.supplierId !== after.supplierId) changes.push(`Fournisseur : ${poSupplierName(before.supplierId)} → ${poSupplierName(after.supplierId)}`);
+            if (String(before.orderNumber || '') !== String(after.orderNumber || '')) changes.push(`N° facture : ${before.orderNumber || '—'} → ${after.orderNumber || '—'}`);
+            if (Math.abs((Number(before.totalCost) || 0) - (Number(after.totalCost) || 0)) > 0.004) changes.push(`Total : ${poMoney(before.totalCost)} → ${poMoney(after.totalCost)}`);
+            if ((before.paymentStatus || 'unpaid') !== (after.paymentStatus || 'unpaid')) changes.push(`Paiement : ${poPaymentLabel(before.paymentStatus)} → ${poPaymentLabel(after.paymentStatus)}`);
+            const beforeCharge = before.isCharge === true;
+            if (beforeCharge !== after.isCharge) changes.push(after.isCharge ? `Passée en charge (${after.chargeCategory || 'Autre charge'})` : 'Repassée en achat (stock)');
+            else if (after.isCharge && (before.chargeCategory || '') !== (after.chargeCategory || '')) changes.push(`Catégorie de charge : ${before.chargeCategory || '—'} → ${after.chargeCategory || '—'}`);
+            const oldItems = new Map((before.items || []).map(item => [item.id, item]));
+            const newItems = new Map((after.items || []).map(item => [item.id, item]));
+            newItems.forEach((item, id) => {
+                const old = oldItems.get(id);
+                if (!old) {
+                    changes.push(`Article ajouté : ${item.quantity} ${item.unit || ''} ${item.name} à ${Number(item.price || 0).toFixed(4)} Mad`.replace(/\s+/g, ' '));
+                    return;
+                }
+                if (Number(old.quantity) !== Number(item.quantity)) changes.push(`${item.name} : quantité ${old.quantity} → ${item.quantity} ${item.unit || ''}`.trim());
+                if (Math.abs((Number(old.price) || 0) - (Number(item.price) || 0)) > 0.00004) changes.push(`${item.name} : prix ${Number(old.price || 0).toFixed(4)} → ${Number(item.price || 0).toFixed(4)} Mad`);
+            });
+            oldItems.forEach((item, id) => {
+                if (!newItems.has(id)) changes.push(`Article retiré : ${item.quantity} ${item.unit || ''} ${item.name}`.replace(/\s+/g, ' '));
+            });
+            if (newInvoice) changes.push(before.invoiceUrl ? 'Facture jointe remplacée' : 'Facture jointe ajoutée');
+            return changes;
+        };
+
+        const purchaseOrderHistoryEntry = (action, changes = []) => ({
+            at: new Date(),
+            by: currentUserProfile?.username || '',
+            action,
+            changes
+        });
+
+        const formatDateTimeFr = (value) => {
+            const date = toDate(value);
+            if (!date) return '—';
+            return `${formatDateToDDMMYYYY(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+        };
+
+        // Avant le suivi intégré, seules les lignes du journal (gardé un mois) permettent de retrouver les modifications.
+        const purchaseOrderJournalEntries = (po) => {
+            const orderNumber = String(po.orderNumber || '').trim();
+            if (!orderNumber || !Array.isArray(allActivityLogs) || !allActivityLogs.length) return [];
+            const supplier = poSupplierName(po.supplierId);
+            const prefixes = [`Commande ${orderNumber} ${supplier} ·`, `Commande reçue ${orderNumber} ${supplier} ·`]
+                .map(text => text.replace(/\s+/g, ' ').trim());
+            const stored = Array.isArray(po.editHistory) ? po.editHistory : [];
+            return allActivityLogs
+                .filter(entry => entry.area === 'Achats' && ['Modification', 'Paiement', 'Réception'].includes(entry.action))
+                .filter(entry => prefixes.some(prefix => String(entry.detail || '').startsWith(prefix)))
+                .filter(entry => {
+                    const when = toDate(entry.createdAt)?.getTime() || 0;
+                    return !stored.some(item => item.action === entry.action && Math.abs((toDate(item.at)?.getTime() || 0) - when) < 120000);
+                })
+                .map(entry => ({ at: entry.createdAt, by: entry.username || '', action: entry.action, changes: [entry.detail], fromJournal: true }));
+        };
+
+        const purchaseOrderHistory = (po) => [...(Array.isArray(po.editHistory) ? po.editHistory : []), ...purchaseOrderJournalEntries(po)]
+            .sort((a, b) => (toDate(b.at)?.getTime() || 0) - (toDate(a.at)?.getTime() || 0));
+
+        const lastPurchaseOrderEdit = (po) => purchaseOrderHistory(po).find(entry => entry.action === 'Modification') || null;
+
+        const openPurchaseOrderHistory = (poId) => {
+            const po = allPurchaseOrders.find(entry => entry.id === poId);
+            if (!po) return;
+            document.getElementById('po-history-subtitle').textContent = `${poSupplierName(po.supplierId)}${po.orderNumber ? ` · Facture N° ${po.orderNumber}` : ''} · créée le ${formatDateToDDMMYYYY(po.createdAt)}`;
+            const list = document.getElementById('po-history-list');
+            const history = purchaseOrderHistory(po);
+            const tones = { Modification: 'bg-amber-100 text-amber-800', Paiement: 'bg-green-100 text-green-800', 'Réception': 'bg-blue-100 text-blue-800' };
+            list.innerHTML = history.length ? history.map(entry => `
+                <div class="rounded-lg border border-gray-100 p-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-bold py-1 px-2 rounded-full ${tones[entry.action] || 'bg-gray-100 text-gray-700'}">${escapeHtml(entry.action)}</span>
+                        <span class="text-xs text-gray-500">${escapeHtml(formatDateTimeFr(entry.at))}${entry.by ? ` · ${escapeHtml(entry.by)}` : ''}${entry.fromJournal ? ' · journal' : ''}</span>
+                    </div>
+                    <ul class="text-sm text-gray-700 mt-2 list-disc list-inside">${(entry.changes || []).map(change => `<li>${escapeHtml(change)}</li>`).join('')}</ul>
+                </div>`).join('') : '<p class="text-center text-gray-500 py-6 text-sm">Aucune modification enregistrée pour cette commande.</p>';
+            openModal('po-history-modal');
+        };
+        document.getElementById('close-po-history')?.addEventListener('click', () => closeModal('po-history-modal'));
+
         const renderPurchaseOrders = (purchaseOrders) => { 
             const container = document.getElementById('purchase-orders-list'); 
             const placeholder = document.getElementById('purchase-orders-placeholder');
@@ -10591,6 +10686,11 @@ const renderOrderHistory = (history) => {
                     // *** NEW: Check payment status ***
                     const isPaid = po.paymentStatus === 'paid';
                     // *** END NEW ***
+                    const historyCount = purchaseOrderHistory(po).length;
+                    const lastEdit = lastPurchaseOrderEdit(po);
+                    const modifiedTag = lastEdit
+                        ? `<button type="button" data-id="${po.id}" class="history-po-btn text-xs font-bold py-1 px-2 rounded-full bg-amber-100 text-amber-800" title="Dernière modification : ${escapeHtml(formatDateTimeFr(lastEdit.at))}${lastEdit.by ? ` par ${escapeHtml(lastEdit.by)}` : ''}">Modifié</button>`
+                        : '';
                     div.className = `bg-white p-3 rounded-lg shadow-sm`; 
                     // Display price per unit in the list
                     const itemsHtml = po.items.map(i => `<li>${i.quantity} ${i.unit} - ${i.name} (${Number(i.price || 0).toFixed(4)} Mad/unité)</li>`).join(''); 
@@ -10604,6 +10704,7 @@ const renderOrderHistory = (history) => {
                             <button type="button" data-id="${po.id}" class="share-whatsapp-po-btn text-green-600 hover:text-green-800 text-sm font-medium" title="Ouvrir WhatsApp avec le message de commande, sans numéro"><i class="fa-brands fa-whatsapp mr-1"></i> WhatsApp</button>
                             <button data-id="${po.id}" class="reorder-po-btn text-blue-500 hover:text-blue-800 text-sm font-medium"><i class="fas fa-redo mr-1"></i> Relancer</button>
                             <button data-id="${po.id}" class="edit-po-btn text-gray-500 hover:text-gray-800 text-sm font-medium"><i class="fas fa-edit mr-1"></i> Modifier</button>
+                            <button type="button" data-id="${po.id}" class="history-po-btn text-amber-600 hover:text-amber-800 text-sm font-medium"><i class="fas fa-history mr-1"></i> Historique${historyCount ? ` (${historyCount})` : ''}</button>
                             ${!isReceived ? `<button data-id="${po.id}" class="delete-po-btn text-red-500 hover:text-red-800 text-sm font-medium"><i class="fas fa-trash mr-1"></i> Supprimer</button>` : ''}
                         </div>
                         <div class="flex gap-2">
@@ -10630,6 +10731,7 @@ const renderOrderHistory = (history) => {
                                     <span class="text-xs font-bold py-1 px-2 rounded-full ${isReceived ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${isReceived ? 'Reçue' : 'En attente'}</span>
                                     ${po.isCharge === true ? `<span class="text-xs font-bold py-1 px-2 rounded-full bg-blue-100 text-blue-800" title="Charge : hors matière première et hors stock">Charge · ${po.chargeCategory || 'Autre charge'}</span>` : ''}
                                     ${paymentTag} <!-- NEW TAG ADDED -->
+                                    ${modifiedTag}
                                 </div>
                                 ${isReceived ? `<p class="text-xs text-gray-500 mt-1">Reçue le ${formatDateToDDMMYYYY(po.receivedAt)}</p>` : ''}
                                 ${totalDisplay} 
@@ -15050,6 +15152,17 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                     };
                     console.log("Data to save:", data); // Debug log 5
 
+                    let localHistory = null;
+                    if (poId && existingPo) {
+                        const changes = purchaseOrderChanges(existingPo, data, Boolean(file));
+                        if (changes.length) {
+                            const entry = purchaseOrderHistoryEntry('Modification', changes);
+                            data.editHistory = arrayUnion(entry);
+                            data.modifiedAt = serverTimestamp();
+                            data.modifiedBy = entry.by;
+                            localHistory = { editHistory: [...(existingPo.editHistory || []), entry], modifiedAt: entry.at, modifiedBy: entry.by };
+                        }
+                    }
                     if (poId) {
                         console.log("Updating existing PO:", poId); // Debug log 6a
                          // Preserve existing statuses/dates not managed by the form
@@ -15101,7 +15214,7 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                             });
                             batch.update(doc(purchaseOrdersCol, poId), data);
                             await batch.commit();
-                            localUpsert(allPurchaseOrders, { id: poId, ...data }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                            localUpsert(allPurchaseOrders, { id: poId, ...data, ...(localHistory || {}) }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
                             refreshVisibleUiNow();
                             const supplierName = allSuppliers.find(s => s.id === supplierId)?.name || '';
                             logActivity('Achats', 'Modification', `Commande reçue ${orderNumber || ''} ${supplierName} · ${totalCost.toFixed(2)} Mad · stock ajusté`.replace(/\s+/g, ' ').trim());
@@ -15110,7 +15223,7 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                                 : 'Commande mise à jour, stock ajusté');
                         } else {
                             await updateDoc(doc(purchaseOrdersCol, poId), data);
-                            localUpsert(allPurchaseOrders, { id: poId, ...data }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                            localUpsert(allPurchaseOrders, { id: poId, ...data, ...(localHistory || {}) }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
                             refreshVisibleUiNow();
                             const supplierName = allSuppliers.find(s => s.id === supplierId)?.name || '';
                             logActivity('Achats', 'Modification', `Commande ${orderNumber || ''} ${supplierName} · ${totalCost.toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
@@ -15176,6 +15289,11 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
             if (!target) return; 
             const poId = target.dataset.id;
 
+            if (target.classList.contains('history-po-btn')) {
+                openPurchaseOrderHistory(poId);
+                return;
+            }
+
             if (target.classList.contains('share-whatsapp-po-btn')) {
                 const purchaseOrder = allPurchaseOrders.find(po => po.id === poId);
                 if (!purchaseOrder) return;
@@ -15205,9 +15323,11 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                         console.warn(`Invalid quantity found for item ${item.name} in PO ${poId}. Skipping stock update for this item.`);
                     }
                 });
-                batch.update(doc(purchaseOrdersCol, poId), { status: 'received', receivedAt: serverTimestamp(), items: receivedItems }); 
+                const receiveEntry = purchaseOrderHistoryEntry('Réception', [isChargeOrder ? 'Commande réceptionnée (charge, stock inchangé)' : 'Commande réceptionnée, stock ajouté']);
+                batch.update(doc(purchaseOrdersCol, poId), { status: 'received', receivedAt: serverTimestamp(), items: receivedItems, editHistory: arrayUnion(receiveEntry) }); 
                 await batch.commit();
-                localUpsert(allPurchaseOrders, { id: poId, status: 'received', receivedAt: { seconds: Math.floor(Date.now() / 1000) }, items: receivedItems }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                const localReceived = allPurchaseOrders.find(po => po.id === poId);
+                localUpsert(allPurchaseOrders, { id: poId, status: 'received', receivedAt: { seconds: Math.floor(Date.now() / 1000) }, items: receivedItems, editHistory: [...(localReceived?.editHistory || []), receiveEntry] }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
                 refreshVisibleUiNow();
                 const receivedSupplier = allSuppliers.find(s => s.id === purchaseOrder.supplierId)?.name || '';
                 logActivity('Achats', 'Réception', `Commande ${purchaseOrder.orderNumber || ''} ${receivedSupplier} · ${Number(purchaseOrder.totalCost || 0).toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
@@ -15325,11 +15445,15 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                 // *** NEW: Logic to mark as paid ***
                 if (confirm("Voulez-vous marquer cette commande comme 'Payé' ?")) {
                     try {
+                        const payEntry = purchaseOrderHistoryEntry('Paiement', ['Marquée payée']);
                         await updateDoc(doc(purchaseOrdersCol, poId), { 
                             paymentStatus: 'paid',
-                            paidAt: serverTimestamp() // Optional: add a paid timestamp
+                            paidAt: serverTimestamp(),
+                            editHistory: arrayUnion(payEntry)
                         });
                         const paidOrder = allPurchaseOrders.find(po => po.id === poId);
+                        localUpsert(allPurchaseOrders, { id: poId, paymentStatus: 'paid', paidAt: { seconds: Math.floor(Date.now() / 1000) }, editHistory: [...(paidOrder?.editHistory || []), payEntry] }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                        refreshVisibleUiNow();
                         const paidSupplier = allSuppliers.find(s => s.id === paidOrder?.supplierId)?.name || '';
                         logActivity('Achats', 'Paiement', `Commande ${paidOrder?.orderNumber || ''} ${paidSupplier} · ${Number(paidOrder?.totalCost || 0).toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
                         showToast('Commande marquée comme payée !');
