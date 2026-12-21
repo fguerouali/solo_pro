@@ -10659,7 +10659,7 @@ const renderOrderHistory = (history) => {
                 <div class="rounded-lg border border-gray-100 p-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="text-xs font-bold py-1 px-2 rounded-full ${tones[entry.action] || 'bg-gray-100 text-gray-700'}">${escapeHtml(entry.action)}</span>
-                        <span class="text-xs text-gray-500">${escapeHtml(formatDateTimeFr(entry.at))}${entry.by ? ` · ${escapeHtml(entry.by)}` : ''}${entry.fromJournal ? ' · journal' : ''}</span>
+                        <span class="text-xs text-gray-500">${escapeHtml(formatDateTimeFr(entry.at))}${entry.by ? ` (${escapeHtml(entry.by)})` : ''}${entry.fromJournal ? ' · journal' : ''}</span>
                     </div>
                     <ul class="text-sm text-gray-700 mt-2 list-disc list-inside">${(entry.changes || []).map(change => `<li>${escapeHtml(change)}</li>`).join('')}</ul>
                 </div>`).join('') : '<p class="text-center text-gray-500 py-6 text-sm">Aucune modification enregistrée pour cette commande.</p>';
@@ -10689,7 +10689,7 @@ const renderOrderHistory = (history) => {
                     const historyCount = purchaseOrderHistory(po).length;
                     const lastEdit = lastPurchaseOrderEdit(po);
                     const modifiedTag = lastEdit
-                        ? `<button type="button" data-id="${po.id}" class="history-po-btn text-xs font-bold py-1 px-2 rounded-full bg-amber-100 text-amber-800" title="Voir l'historique des modifications">Modifié le ${escapeHtml(formatDateTimeFr(lastEdit.at))}${lastEdit.by ? ` (${escapeHtml(lastEdit.by)})` : ''}</button>`
+                        ? `<button type="button" data-id="${po.id}" class="history-po-btn text-xs font-bold py-1 px-2 rounded-full bg-amber-100 text-amber-800" title="Voir l'historique des modifications">Modifié</button>`
                         : '';
                     div.className = `bg-white p-3 rounded-lg shadow-sm`; 
                     // Display price per unit in the list
