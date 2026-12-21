@@ -3942,7 +3942,7 @@ let allDailyPayments = [];
                 }
             }
             if (renderPending.purchaseOrders && active === 'purchases') {
-                applyPurchaseOrderFilters();
+                renderPurchaseOrders(getFilteredPurchaseOrders());
                 renderPending.purchaseOrders = false;
             }
             if (renderPending.orders && active === 'orders') {
@@ -14909,14 +14909,18 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
         document.getElementById('add-supplier-btn').addEventListener('click', () => { document.getElementById('supplier-modal-title').textContent = 'Ajouter un Fournisseur'; document.getElementById('supplier-form').reset(); document.getElementById('supplier-id').value = ''; openModal('supplier-modal'); }); document.getElementById('cancel-supplier').addEventListener('click', () => closeModal('supplier-modal')); document.getElementById('supplier-form').addEventListener('submit', async e => { e.preventDefault(); const id = document.getElementById('supplier-id').value; const data = { name: document.getElementById('supplier-name').value, contact: document.getElementById('supplier-contact').value }; try { if (id) { await updateDoc(doc(suppliersCol, id), data); localUpsert(allSuppliers, { id, ...data }); } else { const supplierRef = await addDoc(suppliersCol, data); localUpsert(allSuppliers, { id: supplierRef.id, ...data }); } refreshVisibleUiNow(); logActivity('Achats', id ? 'Modification' : 'Création', `Fournisseur ${data.name}`); showToast(id ? 'Fournisseur mis à jour' : 'Fournisseur ajouté'); closeModal('supplier-modal'); } catch(error) { showToast('Erreur'); } }); document.getElementById('suppliers-list').addEventListener('click', async e => { const target = e.target.closest('button'); if (!target) return; const id = target.dataset.id; if (target.classList.contains('delete-supplier-btn')) { if (confirm('Supprimer ce fournisseur ?')) { const supplier = allSuppliers.find(s => s.id === id); await deleteDoc(doc(suppliersCol, id)); localRemove(allSuppliers, id); refreshVisibleUiNow(); logActivity('Achats', 'Suppression', `Fournisseur ${supplier?.name || ''}`); } } else if (target.classList.contains('edit-supplier-btn')) { const sup = allSuppliers.find(s => s.id === id); document.getElementById('supplier-id').value = id; document.getElementById('supplier-name').value = sup.name; document.getElementById('supplier-contact').value = sup.contact; openModal('supplier-modal'); } });
         const populateSupplierSelects = () => { 
             const select = document.getElementById('po-supplier-select'); 
+            const selectedPoSupplier = select.value;
             select.innerHTML = '<option value="">Choisir...</option>'; 
             allSuppliers.forEach(s => select.innerHTML += `<option value="${s.id}">${s.name}</option>`);
+            if (selectedPoSupplier && allSuppliers.some(s => s.id === selectedPoSupplier)) select.value = selectedPoSupplier;
             
             // Populer aussi le filtre des commandes
             const filterSelect = document.getElementById('filter-po-supplier');
             if (filterSelect) {
+                const selectedSupplier = filterSelect.value;
                 filterSelect.innerHTML = '<option value="">Tous les fournisseurs</option>';
                 allSuppliers.forEach(s => filterSelect.innerHTML += `<option value="${s.id}">${s.name}</option>`);
+                if (selectedSupplier && allSuppliers.some(s => s.id === selectedSupplier)) filterSelect.value = selectedSupplier;
             }
         }; 
         
