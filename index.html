@@ -2560,7 +2560,7 @@
                          <p class="text-sm font-semibold text-gray-600">Coût de revient: <span id="current-recipe-cost">0.00 Mad</span></p>
                     </div>
                     <div id="recipe-ingredients-list" class="space-y-2 mb-3"></div>
-                    <div class="flex items-end gap-3"><div class="flex-grow"><label class="block text-sm font-medium">Ingrédient</label><select id="recipe-ingredient-select" class="mt-1 w-full input-style"></select></div><div><label class="block text-sm font-medium">Quantité</label><input type="number" id="recipe-quantity" min="0" step="any" class="mt-1 w-28 input-style"></div><button type="button" id="add-recipe-ingredient-btn" class="btn-secondary h-10">Ajouter</button></div>
+                    <div class="flex items-end gap-3"><div class="flex-grow"><label class="block text-sm font-medium">Ingrédient ou produit (type Autre)</label><select id="recipe-ingredient-select" class="mt-1 w-full input-style"></select></div><div><label class="block text-sm font-medium">Quantité</label><input type="number" id="recipe-quantity" min="0" step="any" class="mt-1 w-28 input-style"></div><button type="button" id="add-recipe-ingredient-btn" class="btn-secondary h-10">Ajouter</button></div>
                 </div>
                 
                 <!-- MODIFICATION: Ajout champ quantité pour produits liés -->
@@ -10467,7 +10467,7 @@ const operatingCharges = fin.lines.operating;
                     costHtml = `<span class="font-semibold text-gray-600">${itemCost.toFixed(2)} Mad</span>`;
                 }
                 return `<li class="flex justify-between items-center">
-                            <span>- ${r.quantity} ${r.unit} ${r.name}</span>
+                            <span>- ${recipeItemLabel(r)}</span>
                             ${costHtml}
                         </li>`;
             }).join('');
@@ -11141,7 +11141,54 @@ const renderOrderHistory = (history) => {
         });
         
         // --- PRODUITS ---
-        const populateIngredientSelects = () => {  const recipeSelect = document.getElementById('recipe-ingredient-select');  const linkedSelect = document.getElementById('linked-ingredient-select');  const poSelect = document.getElementById('po-ingredient-select'); const lossIngredientSelect = document.getElementById('loss-ingredient-select'); const options = allIngredients.map(ing => `<option value="${ing.id}">${ing.name} (${ing.unit})</option>`).join('');  recipeSelect.innerHTML = `<option value="">Choisir...</option>${options}`;  linkedSelect.innerHTML = `<option value="">Choisir...</option>${options}`; poSelect.innerHTML = `<option value="">Choisir...</option>${options}`; lossIngredientSelect.innerHTML = `<option value="">Choisir...</option>${options}`};
+        // Un produit « Autre » mis dans une recette reste une ligne d'ingrédient (son article en stock),
+        // pour que coût et déduction du stock fonctionnent partout sans changement.
+        const recipeProductCandidates = () => allProducts
+            .filter(p => p.type === 'Autre' && p.linkedIngredientId && allIngredients.some(ing => ing.id === p.linkedIngredientId))
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr'));
+        const productPortionQuantity = (product) => {
+            const qty = Number(product?.linkedIngredientQuantity);
+            return Number.isFinite(qty) && qty > 0 ? qty : 1;
+        };
+        const buildProductRecipeItem = (product, portions) => {
+            const ingredient = product ? allIngredients.find(ing => ing.id === product.linkedIngredientId) : null;
+            if (!ingredient) return null;
+            return {
+                id: ingredient.id,
+                name: ingredient.name,
+                unit: ingredient.unit,
+                quantity: Math.round(portions * productPortionQuantity(product) * 10000) / 10000,
+                viaProductId: product.id,
+                viaProductName: product.name,
+                portions
+            };
+        };
+        const propagateProductRecipeItems = async (product) => {
+            if (!product) return;
+            const updates = [];
+            allProducts.forEach((owner) => {
+                if (!Array.isArray(owner.recipe) || !owner.recipe.some(item => item.viaProductId === product.id)) return;
+                let changed = false;
+                const recipe = owner.recipe.map((item) => {
+                    if (item.viaProductId !== product.id) return item;
+                    const next = buildProductRecipeItem(product, Number(item.portions) || 1);
+                    if (!next) return item;
+                    if (next.id !== item.id || next.quantity !== item.quantity || next.viaProductName !== item.viaProductName || next.unit !== item.unit) changed = true;
+                    return next;
+                });
+                if (changed) updates.push({ owner, recipe });
+            });
+            if (!updates.length) return;
+            const batch = writeBatch(db);
+            updates.forEach(({ owner, recipe }) => batch.update(doc(productsCol, owner.id), { recipe }));
+            await batch.commit();
+            updates.forEach(({ owner, recipe }) => localUpsert(allProducts, { id: owner.id, recipe }));
+            showToast(`${updates.length} recette(s) mise(s) à jour avec ${product.name}.`);
+        };
+        const recipeItemLabel = (item) => item.viaProductId
+            ? `${item.portions} × ${item.viaProductName} (${item.quantity} ${item.unit} ${item.name})`
+            : `${item.quantity} ${item.unit} ${item.name}`;
+        const populateIngredientSelects = () => {  const recipeSelect = document.getElementById('recipe-ingredient-select');  const linkedSelect = document.getElementById('linked-ingredient-select');  const poSelect = document.getElementById('po-ingredient-select'); const lossIngredientSelect = document.getElementById('loss-ingredient-select'); const options = allIngredients.map(ing => `<option value="${ing.id}">${ing.name} (${ing.unit})</option>`).join('');  const recipeProductOptions = recipeProductCandidates().map(p => `<option value="product:${p.id}">${p.name} (portion)</option>`).join(''); recipeSelect.innerHTML = `<option value="">Choisir...</option><optgroup label="Ingrédients">${options}</optgroup>${recipeProductOptions ? `<optgroup label="Produits (type Autre)">${recipeProductOptions}</optgroup>` : ''}`;  linkedSelect.innerHTML = `<option value="">Choisir...</option>${options}`; poSelect.innerHTML = `<option value="">Choisir...</option>${options}`; lossIngredientSelect.innerHTML = `<option value="">Choisir...</option>${options}`};
         const syncProductTypeSections = (productType) => {
             const hasRecipe = ['Pizza', 'Panuozzo', 'Dessert', 'Entrée', 'Surgelé', 'B2B'].includes(productType);
             document.getElementById('recipe-section').classList.toggle('hidden', !hasRecipe);
@@ -11435,7 +11482,24 @@ const renderOrderHistory = (history) => {
             document.getElementById(id)?.addEventListener('change', refreshProductPricePreview);
         }); 
         
-        document.getElementById('add-recipe-ingredient-btn').addEventListener('click', () => { const select = document.getElementById('recipe-ingredient-select'); const ingredientId = select.value; const quantity = parseFloat(document.getElementById('recipe-quantity').value); if (!ingredientId || isNaN(quantity) || quantity <= 0) return showToast("Veuillez sélectionner un ingrédient et une quantité valide."); const ingredient = allIngredients.find(ing => ing.id === ingredientId); currentRecipe.push({ id: ingredient.id, name: ingredient.name, quantity: quantity, unit: ingredient.unit }); renderCurrentRecipe(); document.getElementById('recipe-quantity').value = ''; select.value = ''; });
+        document.getElementById('add-recipe-ingredient-btn').addEventListener('click', () => {
+            const select = document.getElementById('recipe-ingredient-select');
+            const value = select.value;
+            const quantity = parseFloat(document.getElementById('recipe-quantity').value);
+            if (!value || isNaN(quantity) || quantity <= 0) return showToast("Veuillez sélectionner un ingrédient et une quantité valide.");
+            if (value.startsWith('product:')) {
+                const item = buildProductRecipeItem(allProducts.find(p => p.id === value.slice('product:'.length)), quantity);
+                if (!item) return showToast("Ce produit n'est lié à aucun article en stock.");
+                currentRecipe.push(item);
+            } else {
+                const ingredient = allIngredients.find(ing => ing.id === value);
+                if (!ingredient) return;
+                currentRecipe.push({ id: ingredient.id, name: ingredient.name, quantity: quantity, unit: ingredient.unit });
+            }
+            renderCurrentRecipe();
+            document.getElementById('recipe-quantity').value = '';
+            select.value = '';
+        });
         
         const updateRecipeCost = () => {
              const cost = currentRecipe.reduce((total, recipeItem) => {
@@ -11452,11 +11516,15 @@ const renderOrderHistory = (history) => {
             currentRecipe.forEach((item, index) => {
                 const li = document.createElement('div');
                 li.className = 'flex justify-between items-center gap-3 bg-gray-100 p-2 rounded';
+                const isProduct = Boolean(item.viaProductId);
+                const label = isProduct
+                    ? `<span class="font-medium">${item.viaProductName}</span> <span class="text-xs text-gray-500">produit · ${item.quantity} ${item.unit} ${item.name}</span>`
+                    : item.name;
                 li.innerHTML = `
-                    <span class="flex-grow min-w-0 truncate">${item.name}</span>
+                    <span class="flex-grow min-w-0 truncate">${label}</span>
                     <div class="flex items-center gap-2 shrink-0">
-                        <input type="number" min="0" step="any" value="${item.quantity}" data-index="${index}" class="recipe-item-quantity w-24 input-style py-1 text-sm" aria-label="Quantité de ${item.name}">
-                        <span class="text-sm text-gray-600">${item.unit}</span>
+                        <input type="number" min="0" step="any" value="${isProduct ? item.portions : item.quantity}" data-index="${index}" class="recipe-item-quantity w-24 input-style py-1 text-sm" aria-label="Quantité de ${isProduct ? item.viaProductName : item.name}">
+                        <span class="text-sm text-gray-600">${isProduct ? 'portion(s)' : item.unit}</span>
                         <button type="button" data-index="${index}" class="remove-recipe-item text-red-500 hover:text-red-700" aria-label="Retirer ${item.name}"><i class="fas fa-times-circle"></i></button>
                     </div>`;
                 list.appendChild(li);
@@ -11476,7 +11544,17 @@ const renderOrderHistory = (history) => {
             const index = parseInt(input.dataset.index, 10);
             const quantity = parseFloat(input.value);
             if (isNaN(quantity) || quantity < 0) return;
-            currentRecipe[index].quantity = quantity;
+            const item = currentRecipe[index];
+            if (item.viaProductId) {
+                const product = allProducts.find(p => p.id === item.viaProductId);
+                const perPortion = product ? productPortionQuantity(product) : (item.portions ? item.quantity / item.portions : 1);
+                item.portions = quantity;
+                item.quantity = Math.round(quantity * perPortion * 10000) / 10000;
+                const detail = input.closest('div.flex.justify-between')?.querySelector('.text-xs');
+                if (detail) detail.textContent = `produit · ${item.quantity} ${item.unit} ${item.name}`;
+            } else {
+                item.quantity = quantity;
+            }
             updateRecipeCost();
         }); 
         
@@ -11540,6 +11618,7 @@ const renderOrderHistory = (history) => {
                 if (id) {
                     await updateDoc(doc(productsCol, id), data);
                     localUpsert(allProducts, { id, ...data }, (a, b) => a.name.localeCompare(b.name));
+                    if (data.linkedIngredientId) await propagateProductRecipeItems(allProducts.find(p => p.id === id));
                 } else {
                     const productRef = await addDoc(productsCol, {...data, createdAt: serverTimestamp()});
                     localUpsert(allProducts, { id: productRef.id, ...data }, (a, b) => a.name.localeCompare(b.name));
@@ -11589,7 +11668,7 @@ const renderOrderHistory = (history) => {
                 document.getElementById('linked-ingredient-quantity').value = 1;
 
                 if (product.recipe && product.recipe.length > 0) { 
-                    currentRecipe = [...product.recipe]; 
+                    currentRecipe = product.recipe.map(item => ({ ...item })); 
                     renderCurrentRecipe(); 
                 } else { 
                     renderCurrentRecipe();
