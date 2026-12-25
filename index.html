@@ -1411,6 +1411,11 @@
                                 <label for="history-date-filter" class="text-sm font-medium text-gray-700">Filtrer par date :</label>
                                 <input type="date" id="history-date-filter" class="input-style p-1 text-sm">
                             </div>
+                            <div class="flex items-center gap-2">
+                                <label for="history-tag-filter" class="text-sm font-medium text-gray-700">Tag :</label>
+                                <input type="search" id="history-tag-filter" list="history-tag-options" autocomplete="off" placeholder="glovo, rabais 100%, ticket…" title="Sépare plusieurs critères par une virgule (ex : glovo, rabais)" class="input-style p-1 text-sm w-56">
+                                <datalist id="history-tag-options"></datalist>
+                            </div>
                             <div class="flex items-center gap-2 flex-wrap">
                                 <button id="declare-loss-btn" class="btn-secondary bg-yellow-400 hover:bg-yellow-500 text-yellow-900"><i class="fas fa-exclamation-triangle mr-2"></i>Déclarer une perte</button>
                                 <button id="declare-return-btn" class="btn-secondary bg-rose-100 hover:bg-rose-200 text-rose-900"><i class="fas fa-undo mr-2"></i>Déclarer un retour</button>
@@ -1886,6 +1891,13 @@
                 <p id="b2b-kpi-clients" class="font-semibold text-gray-900 text-lg">0</p>
             </div>
         </div>
+        <div class="bg-emerald-50 border border-emerald-100 p-3 rounded-lg mt-3 text-sm">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="text-xs font-semibold text-emerald-800 uppercase tracking-wide">Bénéfice B2B</p>
+                <p id="b2b-kpi-profit" class="font-semibold text-emerald-900 text-xl">0,00 Mad</p>
+            </div>
+            <p id="b2b-kpi-profit-detail" class="text-xs text-emerald-800 mt-1">CA HT − food cost théorique − retours + transport supplémentaire − 30 × commandes</p>
+        </div>
         <div id="b2b-kpi-by-client" class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3 text-sm"></div>
     </div>
 
@@ -1905,6 +1917,14 @@
                     <button type="button" id="b2b-ledger-print-btn" class="btn-secondary py-1.5 px-3 text-sm"><i class="fas fa-print mr-1"></i>Imprimer</button>
                     <button type="button" id="b2b-ledger-csv-btn" class="btn-secondary py-1.5 px-3 text-sm"><i class="fas fa-file-csv mr-1"></i>CSV</button>
                 </div>
+            </div>
+            <div class="flex flex-wrap items-end gap-2 mb-3">
+                <div>
+                    <label for="b2b-ledger-client" class="block text-xs font-medium text-gray-600 mb-1">Client du grand livre</label>
+                    <select id="b2b-ledger-client" class="input-style p-1.5 text-sm min-w-[10rem]"><option value="">Tous les clients</option></select>
+                </div>
+                <button type="button" id="b2b-add-return-btn" class="btn-secondary bg-rose-100 hover:bg-rose-200 text-rose-900 py-1.5 px-3 text-sm"><i class="fas fa-undo mr-1"></i>Déclarer un retour</button>
+                <button type="button" id="b2b-add-transport-btn" class="btn-secondary bg-sky-100 hover:bg-sky-200 text-sky-900 py-1.5 px-3 text-sm"><i class="fas fa-truck mr-1"></i>Transport supplémentaire</button>
             </div>
             <div id="b2b-ledger-list" class="space-y-2 max-h-80 overflow-y-auto text-sm"></div>
         </div>
@@ -1970,6 +1990,81 @@
             </div>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" id="b2b-client-cancel" class="btn-secondary">Annuler</button>
+                <button type="submit" class="btn-primary">Enregistrer</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal retour B2B -->
+<div id="b2b-return-modal" class="modal fixed z-20 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg">
+        <h3 class="text-xl font-semibold mb-2 text-gray-800">Déclarer un retour B2B</h3>
+        <p class="text-sm text-gray-500 mb-4">Le stock ne change pas. Le montant est retiré du CA et apparaît en réduction sur la facture du grand livre.</p>
+        <form id="b2b-return-form" class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label for="b2b-return-client" class="block text-sm font-medium text-gray-700">Client</label>
+                    <select id="b2b-return-client" required class="mt-1 w-full input-style"></select>
+                </div>
+                <div>
+                    <label for="b2b-return-date" class="block text-sm font-medium text-gray-700">Date</label>
+                    <input type="date" id="b2b-return-date" required class="mt-1 w-full input-style">
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div class="col-span-2">
+                    <label for="b2b-return-product" class="block text-sm font-medium text-gray-700">Produit</label>
+                    <select id="b2b-return-product" required class="mt-1 w-full input-style"></select>
+                </div>
+                <div>
+                    <label for="b2b-return-qty" class="block text-sm font-medium text-gray-700">Quantité</label>
+                    <input type="number" id="b2b-return-qty" min="0.01" step="any" value="1" required class="mt-1 w-full input-style">
+                </div>
+            </div>
+            <div>
+                <label for="b2b-return-amount" class="block text-sm font-medium text-gray-700">Montant TTC (Mad)</label>
+                <input type="number" id="b2b-return-amount" min="0" step="0.01" required class="mt-1 w-full input-style">
+            </div>
+            <div>
+                <label for="b2b-return-reason" class="block text-sm font-medium text-gray-700">Motif <span class="text-gray-400 font-normal">(facultatif)</span></label>
+                <input type="text" id="b2b-return-reason" class="mt-1 w-full input-style" placeholder="Produit abîmé, invendu…">
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="b2b-return-cancel" class="btn-secondary">Annuler</button>
+                <button type="submit" class="btn-primary">Enregistrer le retour</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal transport supplémentaire B2B -->
+<div id="b2b-transport-modal" class="modal fixed z-20 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg">
+        <h3 class="text-xl font-semibold mb-2 text-gray-800">Transport supplémentaire</h3>
+        <p class="text-sm text-gray-500 mb-4">Facturé au client : ajouté à la facture du grand livre (TVA 20 %).</p>
+        <form id="b2b-transport-form" class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label for="b2b-transport-client" class="block text-sm font-medium text-gray-700">Client</label>
+                    <select id="b2b-transport-client" required class="mt-1 w-full input-style"></select>
+                </div>
+                <div>
+                    <label for="b2b-transport-date" class="block text-sm font-medium text-gray-700">Date</label>
+                    <input type="date" id="b2b-transport-date" required class="mt-1 w-full input-style">
+                </div>
+            </div>
+            <div>
+                <label for="b2b-transport-amount" class="block text-sm font-medium text-gray-700">Montant HT (Mad)</label>
+                <input type="number" id="b2b-transport-amount" min="0.01" step="0.01" required class="mt-1 w-full input-style">
+                <p id="b2b-transport-ttc" class="text-xs text-gray-500 mt-1">TTC : 0,00 Mad</p>
+            </div>
+            <div>
+                <label for="b2b-transport-note" class="block text-sm font-medium text-gray-700">Note <span class="text-gray-400 font-normal">(facultatif)</span></label>
+                <input type="text" id="b2b-transport-note" class="mt-1 w-full input-style" placeholder="Livraison urgente, aller-retour…">
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="b2b-transport-cancel" class="btn-secondary">Annuler</button>
                 <button type="submit" class="btn-primary">Enregistrer</button>
             </div>
         </form>
@@ -2929,7 +3024,7 @@
         // --- COLLECTIONS REFS ---
         let ingredientsCol, productsCol, ordersCol, suppliersCol, purchaseOrdersCol, lossesCol, productReturnsCol, chargesCol;
 		let employeesCol, absencesCol, salaryAdvancesCol, salaryPaymentsCol;
-		let dailyPaymentsCol, usersCol, checklistSubmissionsCol, checklistConfigRef, inventorySubmissionsCol, dailyInventoryCol, googleReviewsRef, aiAnalysisLatestRef, marketingOpsCol, planningWeeksCol, activityLogsCol, b2bClientsCol, b2bOrdersCol, b2bOrderHistoryCol, b2bCountersRef;
+		let dailyPaymentsCol, usersCol, checklistSubmissionsCol, checklistConfigRef, inventorySubmissionsCol, dailyInventoryCol, googleReviewsRef, aiAnalysisLatestRef, marketingOpsCol, planningWeeksCol, activityLogsCol, b2bClientsCol, b2bOrdersCol, b2bOrderHistoryCol, b2bCountersRef, b2bTransportsCol;
         let googleReviewsState = { rating: null, reviewCount: null, snapshots: [], recentReviews: [], url: 'https://share.google/GX15aEMbOqaVjxGMs', status: 'idle' };
         let latestAiAnalysis = null;
         let aiChatHistory = [];
@@ -2952,6 +3047,8 @@ let allDailyPayments = [];
         let allB2bOrderHistory = [];
         let b2bOrderDraftItems = [];
         let b2bFilterState = { startDate: null, endDate: null, clientId: '', label: 'Période : ce mois' };
+        let allB2bTransports = [];
+        let b2bLedgerClientId = '';
         let allMarketingOps = [];
         let marketingEditingId = null;
         let marketingVisibleMonth = null;
@@ -3273,6 +3370,7 @@ let allDailyPayments = [];
             b2bOrdersCol = collection(db, `artifacts/${appId}/public/data/b2bOrders`);
             b2bOrderHistoryCol = collection(db, `artifacts/${appId}/public/data/b2bOrderHistory`);
             b2bCountersRef = doc(db, `artifacts/${appId}/public/data/settings/b2bCounters`);
+            b2bTransportsCol = collection(db, `artifacts/${appId}/public/data/b2bTransports`);
             collectionsInitialized = true;
         };
 
@@ -3607,7 +3705,7 @@ let allDailyPayments = [];
             trackedSnapshot('productReturns', productReturnsCol, snapshot => {
                 allProductReturns = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allProductReturns.sort((a, b) => (toDate(b.date)?.getTime() || b.createdAt?.seconds || 0) - (toDate(a.date)?.getTime() || a.createdAt?.seconds || 0));
-                markDirty('returns', 'kpis', 'marketing');
+                markDirty('returns', 'kpis', 'marketing', 'b2b');
             });
             trackedSnapshot('charges', chargesCol, snapshot => {
                 allCharges = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -3656,6 +3754,10 @@ let allDailyPayments = [];
                 allB2bOrders.sort((a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
                 if (!snapshot.metadata?.fromCache) window.__scheduleBrewBrothersOrderSeed?.();
                 markDirty('b2b', 'kpis');
+            });
+            trackedSnapshot('b2bTransports', b2bTransportsCol, snapshot => {
+                allB2bTransports = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                markDirty('b2b');
             });
             trackedSnapshot('b2bOrderHistory', query(b2bOrderHistoryCol, orderBy('createdAt', 'desc'), limit(400)), snapshot => {
                 allB2bOrderHistory = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -3946,21 +4048,7 @@ let allDailyPayments = [];
                 renderPending.purchaseOrders = false;
             }
             if (renderPending.orders && active === 'orders') {
-                const filterValue = document.getElementById('history-date-filter')?.value || '';
-                if (!filterValue) {
-                    renderOrderHistory(orderHistory);
-                } else {
-                    const filterDate = new Date(filterValue);
-                    filterDate.setUTCHours(0, 0, 0, 0);
-                    const filterTime = filterDate.getTime();
-                    renderOrderHistory(orderHistory.filter((order) => {
-                        const orderDateSource = order.saleDate || order.createdAt;
-                        if (!orderDateSource || typeof orderDateSource.seconds !== 'number') return false;
-                        const orderDate = new Date(orderDateSource.seconds * 1000);
-                        orderDate.setUTCHours(0, 0, 0, 0);
-                        return orderDate.getTime() === filterTime;
-                    }));
-                }
+                renderOrderHistory(getFilteredOrderHistory());
                 renderPending.orders = false;
             }
             if (renderPending.losses && active === 'orders') {
@@ -10432,9 +10520,10 @@ const renderOrderHistory = (history) => {
                     }).join(''); 
                     
                     const billNoHtml = order.billNo ? `<p class="text-xs text-gray-500 font-mono">Facture API: ${order.billNo}</p>` : '';
-                    const ticketHtml = order.ticketNo ? `<span class="inline-block bg-gray-100 text-gray-700 text-xs font-semibold px-2 py-0.5 rounded-full">Ticket #${order.ticketNo}</span>` : '';
-                    const canalHtml = order.salesChannel ? `<span class="inline-block bg-blue-100 text-blue-800 text-xs font-semibold px-2 py-0.5 rounded-full">${order.salesChannel}</span>` : '';
-                    const discountTagHtml = order.hadDiscount ? `<span class="inline-block bg-yellow-100 text-yellow-800 text-xs font-semibold px-2 py-0.5 rounded-full">${(order.totalPrice || 0) === 0 ? 'Rabais 100%' : 'Rabais'}</span>` : '';
+                    const ticketHtml = order.ticketNo ? `<span data-order-tag="Ticket #${escapeHtml(order.ticketNo)}" title="Filtrer sur ce tag" class="inline-block bg-gray-100 text-gray-700 text-xs font-semibold px-2 py-0.5 rounded-full cursor-pointer">Ticket #${order.ticketNo}</span>` : '';
+                    const canalHtml = order.salesChannel ? `<span data-order-tag="${escapeHtml(order.salesChannel)}" title="Filtrer sur ce tag" class="inline-block bg-blue-100 text-blue-800 text-xs font-semibold px-2 py-0.5 rounded-full cursor-pointer">${order.salesChannel}</span>` : '';
+                    const discountLabel = (order.totalPrice || 0) === 0 ? 'Rabais 100%' : 'Rabais';
+                    const discountTagHtml = order.hadDiscount ? `<span data-order-tag="${discountLabel}" title="Filtrer sur ce tag" class="inline-block bg-yellow-100 text-yellow-800 text-xs font-semibold px-2 py-0.5 rounded-full cursor-pointer">${discountLabel}</span>` : '';
                     
                     card.innerHTML = `
                     <div class="flex gap-4">
@@ -11667,34 +11756,75 @@ document.getElementById('current-order-list').addEventListener('click', e => { c
             } 
         });
 
+        // Texte des tags d'une vente (canal, rabais, ticket, facture, remboursement) pour la recherche.
+        const normalizeTagText = (value) => String(value ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/#/g, '').replace(/\s+/g, ' ').trim();
+        const orderTagLabels = (order) => {
+            const labels = [];
+            if (order.salesChannel) labels.push(String(order.salesChannel));
+            if (order.hadDiscount) labels.push((order.totalPrice || 0) === 0 ? 'Rabais 100%' : 'Rabais');
+            if (order.ticketNo) labels.push(`Ticket #${order.ticketNo}`);
+            if (order.billNo) labels.push(`Facture API ${order.billNo}`);
+            if ((order.items || []).some((item) => item.returned && item.returned > 0)) labels.push('Remboursé');
+            return labels;
+        };
+        let orderTagSuggestionsKey = '';
+        const refreshOrderTagSuggestions = () => {
+            const list = document.getElementById('history-tag-options');
+            if (!list) return;
+            const channels = [...new Set(orderHistory.map((order) => order.salesChannel).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'fr'));
+            const options = [...channels, 'Rabais', 'Rabais 100%', 'Remboursé'];
+            const key = options.join('|');
+            if (key === orderTagSuggestionsKey) return;
+            orderTagSuggestionsKey = key;
+            list.innerHTML = options.map((option) => `<option value="${escapeHtml(option)}"></option>`).join('');
+        };
+        const getFilteredOrderHistory = () => {
+            refreshOrderTagSuggestions();
+            const dateValue = document.getElementById('history-date-filter')?.value || '';
+            const terms = String(document.getElementById('history-tag-filter')?.value || '').split(',').map(normalizeTagText).filter(Boolean);
+            let filtered = orderHistory;
+            if (dateValue) {
+                const filterDate = new Date(dateValue);
+                filterDate.setUTCHours(0, 0, 0, 0);
+                const filterTime = filterDate.getTime();
+                filtered = filtered.filter((order) => {
+                    const raw = toDate(order.saleDate || order.createdAt);
+                    if (!raw) return false;
+                    const orderDate = new Date(raw);
+                    orderDate.setUTCHours(0, 0, 0, 0);
+                    return orderDate.getTime() === filterTime;
+                });
+            }
+            if (terms.length) {
+                filtered = filtered.filter((order) => {
+                    const text = orderTagLabels(order).map(normalizeTagText).join(' | ');
+                    return terms.every((term) => text.includes(term));
+                });
+            }
+            return filtered;
+        };
+
         const handleDateFilter = () => {
-            const filterValue = document.getElementById('history-date-filter').value;
             resetListPaginationPage('orders');
             resetListPaginationPage('returns');
             renderReturnHistory();
-            if (!filterValue) {
-                renderOrderHistory(orderHistory);
-                return;
-            }
-
-            const filterDate = new Date(filterValue);
-            filterDate.setUTCHours(0, 0, 0, 0);
-            const filterTime = filterDate.getTime();
-
-            const filtered = orderHistory.filter(order => {
-                const orderDateSource = order.saleDate || order.createdAt;
-                if (!orderDateSource) return false;
-
-                const orderDate = orderDateSource.seconds ? new Date(orderDateSource.seconds * 1000) : orderDateSource;
-                orderDate.setUTCHours(0, 0, 0, 0);
-                
-                return orderDate.getTime() === filterTime;
-            });
-            resetListPaginationPage('orders');
-            renderOrderHistory(filtered);
+            renderOrderHistory(getFilteredOrderHistory());
         };
 
         document.getElementById('history-date-filter').addEventListener('input', debounce(handleDateFilter, 200));
+        document.getElementById('history-tag-filter').addEventListener('input', debounce(() => {
+            resetListPaginationPage('orders');
+            renderOrderHistory(getFilteredOrderHistory());
+        }, 200));
+        // Un clic sur un tag d'une vente filtre l'historique sur ce tag.
+        document.getElementById('order-history-list').addEventListener('click', (event) => {
+            const tag = event.target.closest('[data-order-tag]');
+            if (!tag) return;
+            const input = document.getElementById('history-tag-filter');
+            input.value = tag.dataset.orderTag;
+            resetListPaginationPage('orders');
+            renderOrderHistory(getFilteredOrderHistory());
+        });
 
         
         // --- PERTES ---
@@ -12166,6 +12296,84 @@ const getFilteredB2bOrders = () => {
     });
 };
 const getB2bClient = (id) => allB2bClients.find((c) => c.id === id) || null;
+
+const B2B_DELIVERY_COST_PER_ORDER = 30;
+const b2bInPeriod = (value) => {
+    const { startDate, endDate } = b2bFilterState;
+    return !(startDate && endDate) || isWithinDateRange(value, startDate, endDate);
+};
+// Les retours B2B sont des retours produit (collection productReturns) rattachés à un client B2B.
+const getB2bReturns = (clientId) => allProductReturns.filter((ret) =>
+    ret.b2bClientId && (!clientId || ret.b2bClientId === clientId) && b2bInPeriod(productReturnDate(ret)));
+const getB2bTransports = (clientId) => allB2bTransports.filter((t) =>
+    (!clientId || t.clientId === clientId) && b2bInPeriod(t.date));
+const b2bReturnAmounts = (ret) => productReturnAmounts(ret, getProductByIdMap());
+const sumB2bReturns = (returns) => returns.reduce((acc, ret) => {
+    const amounts = b2bReturnAmounts(ret);
+    acc.ht += amounts.ht;
+    acc.ttc += amounts.ttc;
+    return acc;
+}, { ht: 0, ttc: 0 });
+const sumB2bTransports = (transports) => transports.reduce((acc, t) => {
+    acc.ht += Number(t.amountHt) || 0;
+    acc.ttc += Number(t.amountTtc) || 0;
+    return acc;
+}, { ht: 0, ttc: 0 });
+const b2bOrdersFoodCostHt = (orders) => {
+    const productById = getProductByIdMap();
+    const cost = orders.reduce((sum, order) => sum + (order.items || []).reduce((acc, item) => {
+        const product = productById.get(item.productId);
+        return product ? acc + calculateProductCost(product) * (Number(item.quantity) || 0) : acc;
+    }, 0), 0);
+    return purchaseExVat(cost);
+};
+const getB2bLedgerOrders = () => allB2bOrders.filter((order) =>
+    order.status !== 'cancelled'
+    && (!b2bLedgerClientId || order.clientId === b2bLedgerClientId)
+    && b2bInPeriod(order.date));
+const getB2bLedgerEntries = () => {
+    const entries = getB2bLedgerOrders().map((order) => ({
+        kind: 'order',
+        id: order.id,
+        date: toDate(order.date),
+        clientId: order.clientId,
+        label: order.invoiceNumber || order.orderNumber || '',
+        ht: Number(order.totalHt) || 0,
+        vat: Number(order.totalVat) || 0,
+        ttc: Number(order.totalTtc) || 0,
+        order
+    }));
+    getB2bReturns(b2bLedgerClientId).forEach((ret) => {
+        const amounts = b2bReturnAmounts(ret);
+        entries.push({
+            kind: 'return',
+            id: ret.id,
+            date: toDate(productReturnDate(ret)),
+            clientId: ret.b2bClientId,
+            label: `Retour · ${ret.quantity} × ${b2bPrintProductName(ret.productName)}${ret.reason ? ` (${ret.reason})` : ''}`,
+            ht: -amounts.ht,
+            vat: -(amounts.ttc - amounts.ht),
+            ttc: -amounts.ttc,
+            ret
+        });
+    });
+    getB2bTransports(b2bLedgerClientId).forEach((t) => {
+        entries.push({
+            kind: 'transport',
+            id: t.id,
+            date: toDate(t.date),
+            clientId: t.clientId,
+            label: `Transport supplémentaire${t.note ? ` (${t.note})` : ''}`,
+            ht: Number(t.amountHt) || 0,
+            vat: (Number(t.amountTtc) || 0) - (Number(t.amountHt) || 0),
+            ttc: Number(t.amountTtc) || 0,
+            transport: t
+        });
+    });
+    return entries.sort((a, b) => (a.date?.getTime() || 0) - (b.date?.getTime() || 0));
+};
+const b2bClientOptionsHtml = (selectedId = '') => allB2bClients.map((c) =>
+    `<option value="${c.id}"${c.id === selectedId ? ' selected' : ''}>${escapeB2bHtml(c.name)}</option>`).join('');
 const b2bProductsForClient = (client) => {
     const types = client?.productTypes?.length ? client.productTypes : ['B2B', 'Surgelé'];
     return allProducts.filter((p) => types.includes(p.type));
@@ -12599,17 +12807,44 @@ const aggregateB2bInvoiceItems = (orders) => {
     })).sort((a, b) => String(b2bPrintProductName(a.name)).localeCompare(String(b2bPrintProductName(b.name)), 'fr'));
 };
 
-const buildB2bGlobalInvoiceHtml = ({ client, invoiceNumber, invoiceDate, periodLabel, orders, items }) => {
+const buildB2bGlobalInvoiceHtml = ({ client, invoiceNumber, invoiceDate, periodLabel, orders, items, returns = [], transports = [] }) => {
     const logo = b2bAssetUrl('b2b-logo.png');
     const cachet = b2bAssetUrl('b2b-cachet.png');
     const date = invoiceDate instanceof Date ? invoiceDate : toDate(invoiceDate);
-    const dateStr = date
-        ? `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
-        : '—';
-    const totalHt = items.reduce((sum, item) => sum + (Number(item.lineHt) || 0), 0);
-    const totalVat = items.reduce((sum, item) => sum + (Number(item.lineVat) || 0), 0);
-    const totalTtc = items.reduce((sum, item) => sum + (Number(item.lineTtc) || 0), 0);
-    const qtyTotal = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    const fmtDay = (value) => {
+        const d = value instanceof Date ? value : toDate(value);
+        return d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : '—';
+    };
+    const dateStr = date ? fmtDay(date) : '—';
+    const transportLines = transports.map((t) => {
+        const lineHt = Number(t.amountHt) || 0;
+        const lineTtc = Number(t.amountTtc) || 0;
+        return { name: `Transport supplémentaire du ${fmtDay(t.date)}${t.note ? ` (${t.note})` : ''}`, quantity: 1, unitHt: lineHt, lineHt, lineVat: lineTtc - lineHt, lineTtc };
+    });
+    const returnLines = returns.map((ret) => {
+        const amounts = b2bReturnAmounts(ret);
+        const qty = Number(ret.quantity) || 0;
+        return {
+            name: `Retour du ${fmtDay(productReturnDate(ret))} · ${b2bPrintProductName(ret.productName)}${ret.reason ? ` (${ret.reason})` : ''}`,
+            quantity: -qty,
+            unitHt: qty ? amounts.ht / qty : amounts.ht,
+            lineHt: -amounts.ht,
+            lineVat: -(amounts.ttc - amounts.ht),
+            lineTtc: -amounts.ttc
+        };
+    });
+    const allLines = [...items, ...transportLines, ...returnLines];
+    const totalHt = allLines.reduce((sum, item) => sum + (Number(item.lineHt) || 0), 0);
+    const totalVat = allLines.reduce((sum, item) => sum + (Number(item.lineVat) || 0), 0);
+    const totalTtc = allLines.reduce((sum, item) => sum + (Number(item.lineTtc) || 0), 0);
+    const qtyTotal = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
+        - returnLines.reduce((sum, item) => sum + Math.abs(Number(item.quantity) || 0), 0);
+    const extraRowsHtml = (lines, label) => lines.length ? `<tr class="total-qty"><td colspan="4">${label}</td></tr>` + lines.map((line) => `<tr>
+        <td>${escapeB2bHtml(line.name)}</td>
+        <td class="num">${Math.round(line.quantity * 1000) / 1000}</td>
+        <td class="num">${formatB2bDh(line.unitHt)}</td>
+        <td class="num">${formatB2bDh(line.lineHt)}</td>
+      </tr>`).join('') : '';
     const vatPct = Math.round((totalVat / Math.max(totalHt || 1, 0.01)) * 100);
     const clientAddress = client?.address ? b2bAddressHtml(client.address) : '';
     const buyer = client?.buyer ? `<br>Acheteur : ${escapeB2bHtml(client.buyer)}` : '';
@@ -12653,7 +12888,9 @@ const buildB2bGlobalInvoiceHtml = ({ client, invoiceNumber, invoiceDate, periodL
         <thead><tr><th>Désignation</th><th class="num">Qté</th><th class="num">PU HT (DH)</th><th class="num">Total HT (DH)</th></tr></thead>
         <tbody>
           ${rows}
-          <tr class="total-qty"><td>Quantité totale</td><td class="num">${qtyTotal}</td><td></td><td></td></tr>
+          ${extraRowsHtml(transportLines, 'Transport supplémentaire')}
+          ${extraRowsHtml(returnLines, 'Réductions (retours)')}
+          <tr class="total-qty"><td>Quantité totale</td><td class="num">${Math.round(qtyTotal * 1000) / 1000}</td><td></td><td></td></tr>
         </tbody>
       </table>
       <div class="totals">
@@ -12666,8 +12903,8 @@ const buildB2bGlobalInvoiceHtml = ({ client, invoiceNumber, invoiceDate, periodL
 };
 
 const resolveB2bGlobalInvoiceClient = (orders) => {
-    if (b2bFilterState.clientId) {
-        const client = getB2bClient(b2bFilterState.clientId);
+    if (b2bLedgerClientId) {
+        const client = getB2bClient(b2bLedgerClientId);
         return client ? { client, clientId: client.id } : null;
     }
     const ids = [...new Set((orders || []).map((o) => o.clientId).filter(Boolean))];
@@ -12735,6 +12972,25 @@ const renderB2bModule = () => {
     setText('b2b-kpi-ttc', formatKpiMoney(ttc));
     setText('b2b-kpi-orders', formatKpiInteger(orders.length));
     setText('b2b-kpi-clients', formatKpiInteger(byClient.size));
+    const periodReturns = sumB2bReturns(getB2bReturns(b2bFilterState.clientId));
+    const periodTransports = sumB2bTransports(getB2bTransports(b2bFilterState.clientId));
+    const foodCostHt = b2bOrdersFoodCostHt(orders);
+    const deliveryCost = B2B_DELIVERY_COST_PER_ORDER * orders.length;
+    const profit = ht - foodCostHt - periodReturns.ht + periodTransports.ht - deliveryCost;
+    const profitEl = document.getElementById('b2b-kpi-profit');
+    if (profitEl) {
+        profitEl.textContent = formatKpiMoney(profit);
+        profitEl.classList.toggle('text-red-700', profit < 0);
+        profitEl.classList.toggle('text-emerald-900', profit >= 0);
+    }
+    setText('b2b-kpi-profit-detail', `CA HT ${formatKpiMoney(ht)} − food cost théorique ${formatKpiMoney(foodCostHt)} − retours ${formatKpiMoney(periodReturns.ht)} + transport supplémentaire ${formatKpiMoney(periodTransports.ht)} − 30 × ${orders.length} commande(s) ${formatKpiMoney(deliveryCost)} (montants HT)`);
+
+    const ledgerClientSelect = document.getElementById('b2b-ledger-client');
+    if (ledgerClientSelect) {
+        if (b2bLedgerClientId && !getB2bClient(b2bLedgerClientId)) b2bLedgerClientId = '';
+        ledgerClientSelect.innerHTML = `<option value="">Tous les clients</option>${b2bClientOptionsHtml(b2bLedgerClientId)}`;
+        ledgerClientSelect.value = b2bLedgerClientId;
+    }
     const byClientHost = document.getElementById('b2b-kpi-by-client');
     if (byClientHost) {
         byClientHost.innerHTML = [...byClient.entries()].map(([clientId, stats]) => {
@@ -12792,20 +13048,27 @@ const renderB2bModule = () => {
 
     const ledgerHost = document.getElementById('b2b-ledger-list');
     if (ledgerHost) {
-        const ledgerOrders = [...orders].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
+        const entries = getB2bLedgerEntries();
         let running = 0;
-        ledgerHost.innerHTML = ledgerOrders.length ? ledgerOrders.map((order) => {
-            running += Number(order.totalTtc) || 0;
-            const clientName = getB2bClient(order.clientId)?.name || 'Client';
-            const date = toDate(order.date);
+        const canEdit = canWrite('b2b');
+        ledgerHost.innerHTML = entries.length ? entries.map((entry) => {
+            running += entry.ttc;
+            const clientName = escapeB2bHtml(getB2bClient(entry.clientId)?.name || 'Client');
+            const tone = entry.kind === 'return' ? 'text-rose-700' : (entry.kind === 'transport' ? 'text-sky-700' : 'text-gray-800');
+            const deleteBtn = canEdit && entry.kind !== 'order'
+                ? `<button type="button" data-kind="${entry.kind}" data-id="${entry.id}" class="b2b-ledger-delete-btn text-gray-400 hover:text-red-600 ml-2" title="Supprimer cette écriture"><i class="fas fa-trash-alt"></i></button>`
+                : '';
             return `<div class="flex justify-between gap-2 border-b border-gray-50 py-2">
                 <div class="min-w-0">
-                    <p class="font-medium text-gray-800 truncate">${date ? formatDateToDDMMYYYY(date) : '—'} · ${clientName}</p>
-                    <p class="text-xs text-gray-500">${order.invoiceNumber || order.orderNumber || ''}</p>
+                    <p class="font-medium text-gray-800 truncate">${entry.date ? formatDateToDDMMYYYY(entry.date) : '—'} · ${clientName}</p>
+                    <p class="text-xs ${entry.kind === 'order' ? 'text-gray-500' : tone}">${escapeB2bHtml(entry.label)}</p>
                 </div>
-                <div class="text-right shrink-0">
-                    <p>${formatKpiMoney(order.totalTtc)}</p>
-                    <p class="text-xs text-gray-400">Cumul ${formatKpiMoney(running)}</p>
+                <div class="text-right shrink-0 flex items-start">
+                    <div>
+                        <p class="${tone}">${entry.ttc < 0 ? '− ' : ''}${formatKpiMoney(Math.abs(entry.ttc))}</p>
+                        <p class="text-xs text-gray-400">Cumul ${formatKpiMoney(running)}</p>
+                    </div>
+                    ${deleteBtn}
                 </div>
             </div>`;
         }).join('') : '<p class="text-sm text-gray-500 text-center py-6">Aucune écriture.</p>';
@@ -13013,13 +13276,173 @@ document.getElementById('b2b-filter-apply')?.addEventListener('click', () => {
     const start = new Date(startValue); start.setHours(0, 0, 0, 0);
     const end = new Date(endValue); end.setHours(23, 59, 59, 999);
     b2bFilterState = { startDate: start, endDate: end, clientId, label: b2bFormatPeriod(start, end) };
+    b2bLedgerClientId = clientId;
     if (listPagination.b2bOrders) listPagination.b2bOrders.page = 1;
     renderB2bModule();
 });
 document.getElementById('b2b-filter-reset')?.addEventListener('click', () => {
     initB2bFilterDefaults();
+    b2bLedgerClientId = '';
     if (listPagination.b2bOrders) listPagination.b2bOrders.page = 1;
     renderB2bModule();
+});
+document.getElementById('b2b-ledger-client')?.addEventListener('change', (e) => {
+    b2bLedgerClientId = e.target.value || '';
+    renderB2bModule();
+});
+
+const b2bDateInputValue = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const b2bNoonDate = (value) => {
+    const date = new Date(`${value}T12:00:00`);
+    return isNaN(date.getTime()) ? null : date;
+};
+const refreshB2bReturnProducts = () => {
+    const client = getB2bClient(document.getElementById('b2b-return-client')?.value);
+    const select = document.getElementById('b2b-return-product');
+    if (!select) return;
+    const products = b2bProductsForClient(client);
+    select.innerHTML = products.length
+        ? products.map((p) => `<option value="${p.id}">${escapeB2bHtml(p.name)} — ${Number(p.price || 0).toFixed(2)} Mad TTC</option>`).join('')
+        : '<option value="">Aucun produit pour ce client</option>';
+    refreshB2bReturnAmount();
+};
+const refreshB2bReturnAmount = () => {
+    const product = allProducts.find((p) => p.id === document.getElementById('b2b-return-product')?.value);
+    const qty = parseFloat(document.getElementById('b2b-return-qty')?.value);
+    const amountEl = document.getElementById('b2b-return-amount');
+    if (!amountEl || !product || !(qty > 0)) return;
+    amountEl.value = ((Number(product.price) || 0) * qty).toFixed(2);
+};
+const defaultB2bEntryClientId = () => b2bLedgerClientId || b2bFilterState.clientId || allB2bClients[0]?.id || '';
+
+document.getElementById('b2b-add-return-btn')?.addEventListener('click', () => {
+    if (!canWrite('b2b')) return showToast('Permission refusée.');
+    if (!allB2bClients.length) return showToast('Crée d\'abord un client B2B.');
+    document.getElementById('b2b-return-form')?.reset();
+    document.getElementById('b2b-return-client').innerHTML = b2bClientOptionsHtml(defaultB2bEntryClientId());
+    document.getElementById('b2b-return-date').value = b2bDateInputValue();
+    document.getElementById('b2b-return-qty').value = '1';
+    refreshB2bReturnProducts();
+    openModal('b2b-return-modal');
+});
+document.getElementById('b2b-return-cancel')?.addEventListener('click', () => closeModal('b2b-return-modal'));
+document.getElementById('b2b-return-client')?.addEventListener('change', refreshB2bReturnProducts);
+document.getElementById('b2b-return-product')?.addEventListener('change', refreshB2bReturnAmount);
+document.getElementById('b2b-return-qty')?.addEventListener('input', refreshB2bReturnAmount);
+document.getElementById('b2b-return-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!canWrite('b2b')) return showToast('Permission refusée.');
+    const client = getB2bClient(document.getElementById('b2b-return-client')?.value);
+    const product = allProducts.find((p) => p.id === document.getElementById('b2b-return-product')?.value);
+    const quantity = parseFloat(document.getElementById('b2b-return-qty')?.value);
+    const amountTtc = parseFloat(document.getElementById('b2b-return-amount')?.value);
+    const date = b2bNoonDate(document.getElementById('b2b-return-date')?.value);
+    const reason = document.getElementById('b2b-return-reason')?.value.trim() || '';
+    if (!client) return showToast('Choisis un client.');
+    if (!product) return showToast('Choisis un produit.');
+    if (!(quantity > 0)) return showToast('La quantité doit être positive.');
+    if (!(amountTtc >= 0)) return showToast('Montant du retour invalide.');
+    if (!date) return showToast('Date requise.');
+    const amountHt = amountTtc / (1 + productVatRate(product.type));
+    const payload = {
+        productId: product.id,
+        productName: product.name,
+        productType: product.type || '',
+        quantity,
+        unitPriceTtc: Number(product.price) || 0,
+        amountTtc: roundMoney(amountTtc),
+        amountHt: roundMoney(amountHt),
+        date,
+        reason,
+        stockUntouched: true,
+        b2bClientId: client.id,
+        b2bClientName: client.name || '',
+        createdAt: serverTimestamp()
+    };
+    try {
+        const ref = await addDoc(productReturnsCol, payload);
+        localUpsert(allProductReturns, { id: ref.id, ...payload, createdAt: { seconds: Math.floor(Date.now() / 1000) } });
+        refreshVisibleUiNow();
+        logActivity('B2B', 'Retour', `${client.name} · ${quantity} × ${product.name} · −${amountTtc.toFixed(2)} Mad TTC`);
+        showToast('Retour B2B enregistré.');
+        closeModal('b2b-return-modal');
+    } catch (error) {
+        console.error(error);
+        showToast('Erreur lors de l\'enregistrement du retour.');
+    }
+});
+
+const refreshB2bTransportTtc = () => {
+    const ht = parseFloat(document.getElementById('b2b-transport-amount')?.value) || 0;
+    const el = document.getElementById('b2b-transport-ttc');
+    if (el) el.textContent = `TTC : ${formatKpiMoney(ht * (1 + B2B_PRODUCT_VAT_RATE))}`;
+};
+document.getElementById('b2b-add-transport-btn')?.addEventListener('click', () => {
+    if (!canWrite('b2b')) return showToast('Permission refusée.');
+    if (!allB2bClients.length) return showToast('Crée d\'abord un client B2B.');
+    document.getElementById('b2b-transport-form')?.reset();
+    document.getElementById('b2b-transport-client').innerHTML = b2bClientOptionsHtml(defaultB2bEntryClientId());
+    document.getElementById('b2b-transport-date').value = b2bDateInputValue();
+    refreshB2bTransportTtc();
+    openModal('b2b-transport-modal');
+});
+document.getElementById('b2b-transport-cancel')?.addEventListener('click', () => closeModal('b2b-transport-modal'));
+document.getElementById('b2b-transport-amount')?.addEventListener('input', refreshB2bTransportTtc);
+document.getElementById('b2b-transport-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!canWrite('b2b')) return showToast('Permission refusée.');
+    const client = getB2bClient(document.getElementById('b2b-transport-client')?.value);
+    const amountHt = parseFloat(document.getElementById('b2b-transport-amount')?.value);
+    const date = b2bNoonDate(document.getElementById('b2b-transport-date')?.value);
+    const note = document.getElementById('b2b-transport-note')?.value.trim() || '';
+    if (!client) return showToast('Choisis un client.');
+    if (!(amountHt > 0)) return showToast('Montant invalide.');
+    if (!date) return showToast('Date requise.');
+    const payload = {
+        clientId: client.id,
+        clientName: client.name || '',
+        date,
+        amountHt: roundMoney(amountHt),
+        amountTtc: roundMoney(amountHt * (1 + B2B_PRODUCT_VAT_RATE)),
+        vatRate: B2B_PRODUCT_VAT_RATE,
+        note,
+        username: currentUserProfile?.username || '',
+        createdAt: serverTimestamp()
+    };
+    try {
+        const ref = await addDoc(b2bTransportsCol, payload);
+        localUpsert(allB2bTransports, { id: ref.id, ...payload });
+        refreshVisibleUiNow();
+        logActivity('B2B', 'Transport', `${client.name} · ${amountHt.toFixed(2)} Mad HT · ${formatDateToDDMMYYYY(date).split(' à ')[0]}`);
+        showToast('Transport supplémentaire enregistré.');
+        closeModal('b2b-transport-modal');
+    } catch (error) {
+        console.error(error);
+        showToast('Erreur lors de l\'enregistrement du transport.');
+    }
+});
+
+document.getElementById('b2b-ledger-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.b2b-ledger-delete-btn');
+    if (!btn) return;
+    if (!canWrite('b2b')) return showToast('Permission refusée.');
+    const isReturn = btn.dataset.kind === 'return';
+    if (!confirm(isReturn ? 'Supprimer ce retour B2B ?' : 'Supprimer ce transport supplémentaire ?')) return;
+    try {
+        if (isReturn) {
+            await deleteDoc(doc(productReturnsCol, btn.dataset.id));
+            localRemove(allProductReturns, btn.dataset.id);
+        } else {
+            await deleteDoc(doc(b2bTransportsCol, btn.dataset.id));
+            localRemove(allB2bTransports, btn.dataset.id);
+        }
+        refreshVisibleUiNow();
+        logActivity('B2B', 'Suppression', isReturn ? 'Retour B2B supprimé' : 'Transport supplémentaire supprimé');
+        showToast('Écriture supprimée.');
+    } catch (error) {
+        console.error(error);
+        showToast('Erreur lors de la suppression.');
+    }
 });
 
 document.getElementById('b2b-add-client-btn')?.addEventListener('click', () => {
@@ -13360,28 +13783,27 @@ document.getElementById('b2b-orders-list')?.addEventListener('click', async (e) 
 });
 
 document.getElementById('b2b-ledger-print-btn')?.addEventListener('click', () => {
-    const orders = [...getFilteredB2bOrders()].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
+    const entries = getB2bLedgerEntries();
     let running = 0;
     let totalHt = 0;
     let totalTtc = 0;
-    const rows = orders.map((order) => {
-        running += Number(order.totalTtc) || 0;
-        totalHt += Number(order.totalHt) || 0;
-        totalTtc += Number(order.totalTtc) || 0;
-        const date = toDate(order.date);
+    const rows = entries.map((entry) => {
+        running += entry.ttc;
+        totalHt += entry.ht;
+        totalTtc += entry.ttc;
         return `<tr>
-          <td>${date ? formatDateToDDMMYYYY(date) : '—'}</td>
-          <td>${getB2bClient(order.clientId)?.name || ''}</td>
-          <td>${order.invoiceNumber || order.orderNumber || ''}</td>
-          <td class="num">${formatB2bDh(order.totalHt)}</td>
-          <td class="num">${formatB2bDh(order.totalTtc)}</td>
+          <td>${entry.date ? formatDateToDDMMYYYY(entry.date) : '—'}</td>
+          <td>${escapeB2bHtml(getB2bClient(entry.clientId)?.name || '')}</td>
+          <td>${escapeB2bHtml(entry.label)}</td>
+          <td class="num">${formatB2bDh(entry.ht)}</td>
+          <td class="num">${formatB2bDh(entry.ttc)}</td>
           <td class="num">${formatB2bDh(running)}</td>
         </tr>`;
     }).join('');
     openB2bPrintWindow('Grand livre B2B', `
       <img class="logo" src="${b2bAssetUrl('b2b-logo.png')}" alt="solo Pizzeria Napoletana">
       <div class="title">GRAND LIVRE B2B</div>
-      <div class="meta">${escapeB2bHtml(b2bFilterState.label)}${b2bFilterState.clientId ? ` · ${escapeB2bHtml(getB2bClient(b2bFilterState.clientId)?.name || '')}` : ''}</div>
+      <div class="meta">${escapeB2bHtml(b2bFilterState.label)}${b2bLedgerClientId ? ` · ${escapeB2bHtml(getB2bClient(b2bLedgerClientId)?.name || '')}` : ''}</div>
       <table class="items">
         <thead><tr><th>Date</th><th>Client</th><th>Pièce</th><th class="num">HT</th><th class="num">TTC</th><th class="num">Cumul TTC</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="6">Aucune écriture</td></tr>'}</tbody>
@@ -13394,15 +13816,15 @@ document.getElementById('b2b-ledger-print-btn')?.addEventListener('click', () =>
 });
 
 document.getElementById('b2b-ledger-invoice-btn')?.addEventListener('click', async () => {
-    const orders = [...getFilteredB2bOrders()].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
-    if (!orders.length) return showToast('Aucune commande sur la période choisie.');
+    const orders = [...getB2bLedgerOrders()].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
     const resolved = resolveB2bGlobalInvoiceClient(orders);
-    if (!resolved) return showToast('Choisis un client dans le filtre pour la facture globale.');
+    if (!resolved) return showToast('Choisis le client dans « Client du grand livre » pour la facture globale.');
     const { client, clientId } = resolved;
     const clientOrders = orders.filter((o) => o.clientId === clientId);
-    if (!clientOrders.length) return showToast('Aucune commande pour ce client sur la période.');
+    const clientReturns = getB2bReturns(clientId).sort((a, b) => (toDate(productReturnDate(a))?.getTime() || 0) - (toDate(productReturnDate(b))?.getTime() || 0));
+    const clientTransports = getB2bTransports(clientId).sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
+    if (!clientOrders.length && !clientReturns.length && !clientTransports.length) return showToast('Aucune écriture pour ce client sur la période.');
     const items = aggregateB2bInvoiceItems(clientOrders);
-    if (!items.length) return showToast('Aucun article à facturer.');
 
     const printWin = openB2bPrintShell();
     try {
@@ -13433,7 +13855,9 @@ document.getElementById('b2b-ledger-invoice-btn')?.addEventListener('click', asy
                 invoiceDate,
                 periodLabel: b2bFilterState.label,
                 orders: clientOrders,
-                items
+                items,
+                returns: clientReturns,
+                transports: clientTransports
             }),
             printWin
         );
@@ -13445,15 +13869,19 @@ document.getElementById('b2b-ledger-invoice-btn')?.addEventListener('click', asy
 });
 
 document.getElementById('b2b-ledger-csv-btn')?.addEventListener('click', () => {
-    const orders = [...getFilteredB2bOrders()].sort((a, b) => (toDate(a.date)?.getTime() || 0) - (toDate(b.date)?.getTime() || 0));
-    let csv = 'Date;Client;Commande;BL;Facture;HT;TVA;TTC\n';
-    orders.forEach((order) => {
-        const date = toDate(order.date);
+    const entries = getB2bLedgerEntries();
+    const typeLabels = { order: 'Commande', return: 'Retour', transport: 'Transport supplémentaire' };
+    const clean = (value) => String(value || '').replace(/;/g, ',');
+    let csv = 'Date;Client;Type;Commande;BL;Facture;Libellé;HT;TVA;TTC\n';
+    entries.forEach((entry) => {
+        const date = entry.date;
         const dateStr = date ? `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}` : '';
-        csv += `${dateStr};${(getB2bClient(order.clientId)?.name || '').replace(/;/g, ',')};${order.orderNumber || ''};${order.blNumber || ''};${order.invoiceNumber || ''};${Number(order.totalHt || 0).toFixed(2)};${Number(order.totalVat || 0).toFixed(2)};${Number(order.totalTtc || 0).toFixed(2)}\n`;
+        const order = entry.order || {};
+        csv += `${dateStr};${clean(getB2bClient(entry.clientId)?.name)};${typeLabels[entry.kind]};${clean(order.orderNumber)};${clean(order.blNumber)};${clean(order.invoiceNumber)};${clean(entry.kind === 'order' ? '' : entry.label)};${entry.ht.toFixed(2)};${entry.vat.toFixed(2)};${entry.ttc.toFixed(2)}\n`;
     });
-    downloadCSV(csv, `grand_livre_b2b_${getTodayDateString()}.csv`);
-    showToast(`${orders.length} ligne(s) exportée(s).`);
+    const clientSlug = b2bLedgerClientId ? `_${String(getB2bClient(b2bLedgerClientId)?.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_')}` : '';
+    downloadCSV(csv, `grand_livre_b2b${clientSlug}_${getTodayDateString()}.csv`);
+    showToast(`${entries.length} ligne(s) exportée(s).`);
 });
 
 // ======================
