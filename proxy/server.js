@@ -278,7 +278,9 @@ app.get('/api/glovo/live-contacts', async (req, res) => {
         res.json({ code: 200, data });
     } catch (error) {
         console.error('Error in /api/glovo/live-contacts:', error);
-        const status = error.code === 'MISSING_GLOVO_TOKEN' ? 401 : (error.status || 500);
+        const status = error.code === 'MISSING_GLOVO_TOKEN' || error.code === 'GLOVO_TOKEN_EXPIRED'
+            ? 401
+            : (error.status || 500);
         res.status(status).json({
             message: error.message || 'Erreur Glovo',
             code: error.code || 'GLOVO_ERROR'
@@ -292,7 +294,9 @@ app.get('/api/glovo/delivery/:id', async (req, res) => {
         res.json({ code: 200, data: order });
     } catch (error) {
         console.error('Error in /api/glovo/delivery:', error);
-        const status = error.code === 'MISSING_GLOVO_TOKEN' ? 401 : (error.status || 500);
+        const status = error.code === 'MISSING_GLOVO_TOKEN' || error.code === 'GLOVO_TOKEN_EXPIRED'
+            ? 401
+            : (error.status || 500);
         res.status(status).json({
             message: error.message || 'Erreur Glovo',
             code: error.code || 'GLOVO_ERROR'

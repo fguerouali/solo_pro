@@ -5,6 +5,9 @@ const DEFAULT_API_BASE = process.env.GLOVO_VENDOR_API_BASE
 
 const DEFAULT_GLOBAL_ENTITY = process.env.GLOVO_GLOBAL_ENTITY_ID || 'GV_MA';
 
+const UPSTREAM_TIMEOUT_MS = Number(process.env.GLOVO_UPSTREAM_TIMEOUT_MS || 6000);
+const ENABLE_LEGACY_LIST_PROBE = process.env.GLOVO_ENABLE_LEGACY_LIST_PROBE === '1';
+
 const LIVE_LIST_PATHS = (process.env.GLOVO_LIVE_LIST_PATHS || [
     '/api/1/orders/live',
     '/api/1/live-orders',
@@ -12,6 +15,8 @@ const LIVE_LIST_PATHS = (process.env.GLOVO_LIVE_LIST_PATHS || [
     '/api/1/orders?status=active',
     '/api/1/orders/active'
 ].join(',')).split(',').map((part) => part.trim()).filter(Boolean);
+
+const OMA_ID_RE = /^oma_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DELIVERY_ID_RE = /\boma_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
@@ -82,13 +87,32 @@ function buildLiveListPaths(vendorHeader) {
     return [...paths];
 }
 
-async function vendorFetchRaw(path, headers, { method = 'GET', body } = {}) {
+function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
+    if (!timeoutMs || timeoutMs <= 0) return fetch(url, options);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    return fetch(url, { ...options, signal: controller.signal })
+        .finally(() => clearTimeout(timer));
+}
+
+async function vendorFetchRaw(path, headers, { method = 'GET', body, timeoutMs } = {}) {
     const url = `${DEFAULT_API_BASE.replace(/\/$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
-    const response = await fetch(url, {
-        method,
-        headers: body ? { ...headers, 'content-type': 'application/json' } : headers,
-        body: body ? JSON.stringify(body) : undefined
-    });
+    let response;
+    try {
+        response = await fetchWithTimeout(url, {
+            method,
+            headers: body ? { ...headers, 'content-type': 'application/json' } : headers,
+            body: body ? JSON.stringify(body) : undefined
+        }, timeoutMs ?? UPSTREAM_TIMEOUT_MS);
+    } catch (error) {
+        if (error.name === 'AbortError') {
+            const err = new Error(`Délai dépassé (${path})`);
+            err.code = 'GLOVO_UPSTREAM_TIMEOUT';
+            err.status = 504;
+            throw err;
+        }
+        throw error;
+    }
 
     const text = await response.text();
     let json = null;
@@ -284,30 +308,64 @@ function buildExternalResolverPaths(ref, vendorHeader) {
     const vendorNum = platformVendorNumeric(vendorHeader);
     const entity = DEFAULT_GLOBAL_ENTITY;
     const paths = [
-        `/api/1/platforms/${entity}/vendors/${vendorNum}/orders/${encoded}`,
-        `/api/1/platforms/${entity}/vendors/${vendorNum}/orders/${encoded}/delivery`,
         `/api/1/deliveries/external/${encoded}`,
         `/api/1/deliveries/by-external-id/${encoded}`,
         `/api/1/deliveries/by-external-order-id/${encoded}`,
-        `/api/1/orders/${encoded}/delivery`,
-        `/api/1/orders/${encoded}`,
-        `/api/1/deliveries?externalOrderId=${encoded}`,
-        `/api/1/deliveries?externalId=${encoded}`,
-        `/api/1/deliveries?orderId=${encoded}`,
-        `/api/1/deliveries?external_order_id=${encoded}`
+        `/api/1/platforms/${entity}/vendors/${vendorNum}/orders/${encoded}`,
+        `/api/1/platforms/${entity}/vendors/${vendorNum}/orders/${encoded}/delivery`
     ];
-    vendorRefs(vendorHeader).forEach((vendorRef) => {
-        const vendor = encodeURIComponent(vendorRef);
-        paths.push(`/api/1/vendors/${vendor}/orders/${encoded}`);
-        paths.push(`/api/1/vendors/${vendor}/orders/${encoded}/delivery`);
-        paths.push(`/api/1/vendors/${vendor}/deliveries/${encoded}`);
-    });
+    if (ENABLE_LEGACY_LIST_PROBE) {
+        paths.push(
+            `/api/1/orders/${encoded}/delivery`,
+            `/api/1/orders/${encoded}`,
+            `/api/1/deliveries?externalOrderId=${encoded}`
+        );
+        vendorRefs(vendorHeader).forEach((vendorRef) => {
+            const vendor = encodeURIComponent(vendorRef);
+            paths.push(`/api/1/vendors/${vendor}/orders/${encoded}`);
+            paths.push(`/api/1/vendors/${vendor}/orders/${encoded}/delivery`);
+        });
+    }
     return paths;
+}
+
+function isValidGlovoRef(ref) {
+    const clean = String(ref || '').trim();
+    if (!clean) return false;
+    if (/\.{2,}/.test(clean)) return false;
+    if (clean.toLowerCase() === 'oma_...') return false;
+    if (clean.startsWith('oma_') && !OMA_ID_RE.test(clean)) return false;
+    return true;
+}
+
+function sanitizeGlovoRefs(refs = []) {
+    return [...new Set(refs.map((ref) => String(ref || '').trim()).filter(isValidGlovoRef))];
+}
+
+async function probeGlovoAuth(headers) {
+    const result = await vendorFetchRaw('/api/1/deliveries/active', headers, { timeoutMs: 4000 });
+    if (result.status === 401 || result.status === 403) {
+        return { ok: false, status: result.status, reason: 'expired' };
+    }
+    if (result.status === 404) {
+        const msg = String(result.json?.message || result.text || '').toLowerCase();
+        if (msg.includes('unauthorized') || msg.includes('token') || msg.includes('jwt')) {
+            return { ok: false, status: result.status, reason: 'expired' };
+        }
+        return { ok: true, status: result.status, reason: 'active' };
+    }
+    if (!result.ok) {
+        return { ok: false, status: result.status, reason: 'upstream' };
+    }
+    return { ok: true, status: result.status, reason: 'active' };
 }
 
 async function resolveDeliveryPayload(ref, headers, vendorHeader, orderIndex) {
     const clean = String(ref || '').trim();
     if (!clean) throw new Error('Référence commande vide.');
+    if (!isValidGlovoRef(clean)) {
+        throw new Error(`Référence invalide : ${clean}`);
+    }
 
     if (clean.startsWith('oma_')) {
         return vendorFetch(`/api/1/deliveries/${encodeURIComponent(clean)}`, headers);
@@ -319,20 +377,27 @@ async function resolveDeliveryPayload(ref, headers, vendorHeader, orderIndex) {
     }
 
     const errors = [];
-    for (const path of buildExternalResolverPaths(clean, vendorHeader)) {
+    const resolverPaths = buildExternalResolverPaths(clean, vendorHeader);
+    for (const path of resolverPaths) {
         try {
-            const json = await vendorFetch(path, headers);
+            const json = await vendorFetch(path, headers, { timeoutMs: 5000 });
             const oma = findOmaId(json) || [...collectDeliveryIds(json)][0];
             if (oma) {
-                return vendorFetch(`/api/1/deliveries/${encodeURIComponent(oma)}`, headers);
+                return vendorFetch(`/api/1/deliveries/${encodeURIComponent(oma)}`, headers, { timeoutMs: 5000 });
             }
             if (json && (json.customer || json.client)) return json;
         } catch (error) {
             errors.push(`${path}: ${error.message}`);
+            if (error.status === 401 || error.status === 403) {
+                const authError = new Error('Jeton Glovo expiré ou refusé. Reconnecte-toi au portail et colle un nouveau Bearer.');
+                authError.code = 'GLOVO_TOKEN_EXPIRED';
+                authError.status = error.status;
+                throw authError;
+            }
         }
     }
 
-    throw new Error(`Référence ${clean} introuvable. Utilise l’external id affiché dans Glovo ou attends une synchro du tableau de bord.`);
+    throw new Error(`Référence ${clean} introuvable (external id ou oma_ complet requis).`);
 }
 
 async function fetchDelivery(deliveryId, headers, context = {}) {
@@ -395,24 +460,26 @@ async function discoverLiveBoard(headers, vendorHeader) {
         };
     }
 
-    for (const path of buildLiveListPaths(vendorHeader)) {
-        try {
-            const json = await vendorFetch(path, headers);
-            collectOrderIndex(json, orderIndex);
-            const found = [...collectDeliveryIds(json)];
-            if (found.length) {
-                ids = found;
-                listPath = path;
-                break;
+    if (ENABLE_LEGACY_LIST_PROBE) {
+        for (const path of buildLiveListPaths(vendorHeader)) {
+            try {
+                const json = await vendorFetch(path, headers, { timeoutMs: 4000 });
+                collectOrderIndex(json, orderIndex);
+                const found = [...collectDeliveryIds(json)];
+                if (found.length) {
+                    ids = found;
+                    listPath = path;
+                    break;
+                }
+                if (orderIndex.size) {
+                    listPath = path;
+                    ids = [...new Set(orderIndex.values())];
+                    break;
+                }
+                errors.push(`${path}: réponse OK mais aucune commande détectée`);
+            } catch (error) {
+                errors.push(`${path}: ${error.message}`);
             }
-            if (orderIndex.size) {
-                listPath = path;
-                ids = [...new Set(orderIndex.values())];
-                break;
-            }
-            errors.push(`${path}: réponse OK mais aucune commande détectée`);
-        } catch (error) {
-            errors.push(`${path}: ${error.message}`);
         }
     }
 
@@ -441,9 +508,19 @@ function mergeOrderRows(primary, fallback) {
 async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = {}) {
     const headers = buildForwardHeaders(reqHeaders);
     const vendorHeader = reqHeaders['x-vendor-id'];
-    let refs = deliveryIds.filter(Boolean);
+    let refs = sanitizeGlovoRefs(deliveryIds);
 
-    const discovered = await discoverLiveBoard(headers, vendorHeader);
+    let auth = null;
+    try {
+        auth = await probeGlovoAuth(headers);
+    } catch (error) {
+        auth = { ok: false, status: 0, reason: 'network', message: error.message };
+    }
+
+    const skipHeavyDiscovery = refs.length > 0;
+    const discovered = skipHeavyDiscovery
+        ? { ids: [], listPath: null, errors: [], orderIndex: new Map(), indexSize: 0, liveOrders: [] }
+        : await discoverLiveBoard(headers, vendorHeader);
     const orderIndex = discovered.orderIndex;
     const preloaded = new Map();
     (discovered.liveOrders || []).forEach((order) => {
@@ -451,13 +528,22 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
         if (key) preloaded.set(key, order);
     });
 
+    const activeEmpty = (discovered.errors || []).some((line) => String(line).includes('deliveries/active')
+        && String(line).includes('Could not find'));
+
     let listMeta = {
         listPath: discovered.listPath,
         listErrors: discovered.errors || [],
         indexSize: discovered.indexSize,
         autoActive: Boolean(discovered.listPath && (discovered.liveOrders || []).length),
-        autoActiveEmpty: Boolean(discovered.listPath && !(discovered.liveOrders || []).length)
-            || (discovered.errors || []).some((line) => String(line).includes('deliveries/active') && String(line).includes('Could not find'))
+        autoActiveEmpty: !skipHeavyDiscovery && (activeEmpty || (!discovered.liveOrders?.length && !discovered.ids.length)),
+        manualRefs: refs.length,
+        authOk: auth?.ok !== false,
+        authStatus: auth?.status || null,
+        authReason: auth?.reason || null,
+        note: activeEmpty
+            ? 'Le portail « Accepted » ne passe pas par deliveries/active : colle les external id (ex. 101914491330) dans Références.'
+            : null
     };
 
     if (!refs.length) {
@@ -488,13 +574,21 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
     const orders = [...ordersByKey.values()];
     orders.sort((a, b) => String(b.promisedTime || '').localeCompare(String(a.promisedTime || '')));
 
+    if (auth?.ok === false && auth.reason === 'expired' && !orders.length) {
+        const err = new Error('Jeton Glovo expiré. Ouvre Glovo Partner → DevTools → Network → copie un nouveau Bearer.');
+        err.code = 'GLOVO_TOKEN_EXPIRED';
+        err.status = auth.status || 401;
+        throw err;
+    }
+
     return {
         apiBase: DEFAULT_API_BASE,
         listMeta,
         count: orders.length,
         orders,
         errors,
-        resolvedIndexSize: orderIndex.size
+        resolvedIndexSize: orderIndex.size,
+        auth
     };
 }
 

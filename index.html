@@ -2283,7 +2283,7 @@
             <div class="md:col-span-2">
                 <label for="glovo-poc-delivery-ids" class="block text-sm font-medium text-gray-700 mb-1">Références commande (secours)</label>
                 <input type="text" id="glovo-poc-delivery-ids" class="input-style w-full font-mono text-sm" placeholder="101914225903, oma_…, #44">
-                <p class="text-xs text-gray-500 mt-1">Tu peux coller l’<strong>external id</strong> affiché dans Glovo (ex. <code>101914225903</code>), le numéro court <code>#44</code>, ou l’id technique <code>oma_…</code> si tu l’as. Plusieurs références : séparées par des virgules.</p>
+                <p class="text-xs text-gray-500 mt-1">Colle les <strong>external id</strong> sous chaque commande Accepted (ex. <code>101914491330, 101914517399</code>), ou l’id complet <code>oma_…</code> (pas <code>oma_...</code>). Le # court seul (#470) ne suffit pas sans l’oma_.</p>
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-3">
@@ -3130,6 +3130,7 @@ let allDailyPayments = [];
         let allGlovoLiveOrders = [];
         let glovoNotifyKnownKeys = new Set();
         const GLOVO_POLL_MS = 15000;
+        const GLOVO_FETCH_TIMEOUT_MS = 45000;
         const GLOVO_POC_KEYS = {
             token: 'solo_glovo_poc_token',
             vendor: 'solo_glovo_poc_vendor',
@@ -6127,18 +6128,27 @@ let allDailyPayments = [];
 
         const glovoEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
+        const isValidGlovoOrderRef = (value) => {
+            const clean = String(value || '').trim();
+            if (!clean || clean.includes('://')) return false;
+            if (/\.{2,}/.test(clean) || clean.toLowerCase() === 'oma_...') return false;
+            if (clean.startsWith('oma_')) {
+                return /^oma_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean);
+            }
+            if (/^\d{10,15}$/.test(clean)) return true;
+            if (/^\d{1,4}$/.test(clean)) return true;
+            return /^[a-z0-9-]{4,}$/i.test(clean);
+        };
+
         const extractGlovoOrderRefs = (text) => {
             if (!text) return [];
             const refs = new Set();
             (text.match(/\boma_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi) || []).forEach((value) => refs.add(value));
             (text.match(/\b\d{10,15}\b/g) || []).forEach((value) => refs.add(value));
-            (text.match(/#(\d{1,4})\b/g) || []).forEach((value) => refs.add(value.replace('#', '')));
+            (text.match(/#(\d{1,4})\b/g) || []).forEach((value) => refs.add(value));
             text.split(/[\s,;]+/).forEach((token) => {
                 const clean = token.trim().replace(/^#/, '');
-                if (!clean || clean.includes('://')) return;
-                if (clean.startsWith('oma_')) refs.add(clean);
-                else if (/^\d+$/.test(clean)) refs.add(clean);
-                else if (/^[a-z0-9-]{4,}$/i.test(clean)) refs.add(clean);
+                if (isValidGlovoOrderRef(clean)) refs.add(clean);
             });
             return [...refs];
         };
@@ -6360,9 +6370,16 @@ let allDailyPayments = [];
             if (statusEl) statusEl.textContent = 'Synchronisation…';
             try {
                 const query = extractedIds.length ? `?ids=${encodeURIComponent(extractedIds.join(','))}` : '';
-                const response = await fetch(`${PROXY_URL}/api/glovo/live-contacts${query}`, { headers });
+                const response = await fetch(`${PROXY_URL}/api/glovo/live-contacts${query}`, {
+                    headers,
+                    signal: AbortSignal.timeout(GLOVO_FETCH_TIMEOUT_MS)
+                });
                 const payload = await response.json().catch(() => ({}));
                 if (!response.ok) {
+                    const code = payload.code || '';
+                    if (code === 'GLOVO_TOKEN_EXPIRED' || response.status === 401) {
+                        throw new Error('Jeton Glovo expiré : reconnecte-toi au portail Partner et colle un nouveau Bearer.');
+                    }
                     throw new Error(payload.message || `Erreur ${response.status}`);
                 }
                 glovoLastContacts = Array.isArray(payload.data?.orders) ? payload.data.orders : [];
@@ -6375,7 +6392,10 @@ let allDailyPayments = [];
                     const parts = [];
                     const meta = payload.data?.listMeta || {};
                     if (meta.autoActive) parts.push(`Auto : commande(s) via ${meta.listPath || 'deliveries/active'}`);
-                    else if (meta.autoActiveEmpty) parts.push('Auto : aucune commande active sur Glovo pour le moment');
+                    else if (meta.autoActiveEmpty) {
+                        parts.push(meta.note || 'Auto : liste live indisponible (utilise les external id Accepted)');
+                    }
+                    if (meta.authReason === 'expired') parts.push('Jeton expiré — renouvelle le Bearer');
                     if (payload.data?.resolvedIndexSize) parts.push(`${payload.data.resolvedIndexSize} correspondance(s) external → delivery`);
                     if (meta.listPath && !meta.autoActive) parts.push(`Liste : ${meta.listPath}`);
                     if (payload.data?.errors?.length) parts.push(`${payload.data.errors.length} livraison(s) en erreur`);
@@ -6388,9 +6408,15 @@ let allDailyPayments = [];
                 }
             } catch (error) {
                 console.error(error);
-                if (!silent) showToast(error.message || 'Impossible de récupérer les contacts Glovo.');
+                let message = error.message || 'Impossible de récupérer les contacts Glovo.';
+                if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+                    message = 'Délai dépassé (proxy ou Glovo). Réessaie ; si ça persiste, colle les external id Accepted.';
+                } else if (message === 'Failed to fetch') {
+                    message = 'Connexion au proxy impossible (solo-proxy.onrender.com). Réseau ou proxy en veille — réessaie.';
+                }
+                if (!silent) showToast(message);
                 if (statusEl) statusEl.textContent = 'Erreur de synchronisation';
-                if (hintEl) hintEl.textContent = error.message || '';
+                if (hintEl) hintEl.textContent = message;
             } finally {
                 glovoFetchInFlight = false;
             }
