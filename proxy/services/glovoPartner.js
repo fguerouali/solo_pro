@@ -109,6 +109,78 @@ async function vendorFetch(path, headers, { method = 'GET', body } = {}) {
     return json;
 }
 
+const EXTERNAL_REF_KEYS = [
+    'externalOrderId',
+    'external_order_id',
+    'externalId',
+    'external_id',
+    'providerOrderId',
+    'globalOrderId',
+    'platformOrderId',
+    'orderNumber',
+    'shortCode',
+    'order_code',
+    'orderCode',
+    'confirmationId'
+];
+
+function findOmaId(value) {
+    if (typeof value === 'string') {
+        const match = value.match(DELIVERY_ID_RE);
+        return match ? match[0] : null;
+    }
+    if (Array.isArray(value)) {
+        for (const entry of value) {
+            const found = findOmaId(entry);
+            if (found) return found;
+        }
+        return null;
+    }
+    if (value && typeof value === 'object') {
+        for (const entry of Object.values(value)) {
+            const found = findOmaId(entry);
+            if (found) return found;
+        }
+    }
+    return null;
+}
+
+function collectOrderIndex(value, index = new Map()) {
+    if (value == null) return index;
+    if (Array.isArray(value)) {
+        value.forEach((entry) => collectOrderIndex(entry, index));
+        return index;
+    }
+    if (typeof value === 'object') {
+        const omaId = findOmaId(value);
+        if (omaId) {
+            EXTERNAL_REF_KEYS.forEach((key) => {
+                const raw = value[key];
+                if (raw == null || raw === '') return;
+                const text = String(raw).trim();
+                if (!text || text === omaId) return;
+                index.set(text, omaId);
+                const omaFromConfirmation = text.match(DELIVERY_ID_RE);
+                if (omaFromConfirmation) index.set(text, omaFromConfirmation[0]);
+                if (text.includes('_-oma_')) {
+                    const embedded = text.match(DELIVERY_ID_RE);
+                    if (embedded) index.set(text, embedded[0]);
+                }
+            });
+            const nestedOma = value.deliveryId || value.delivery_id || value.deliveryUuid;
+            if (typeof nestedOma === 'string' && nestedOma.startsWith('oma_')) {
+                EXTERNAL_REF_KEYS.forEach((key) => {
+                    const raw = value[key];
+                    if (raw == null || raw === '') return;
+                    index.set(String(raw).trim(), nestedOma);
+                });
+            }
+        }
+        Object.values(value).forEach((entry) => collectOrderIndex(entry, index));
+    }
+    return index;
+}
+
 function collectDeliveryIds(value, bucket = new Set()) {
     if (value == null) return bucket;
     if (typeof value === 'string') {
@@ -140,8 +212,14 @@ function normalizeDelivery(payload) {
     const id = payload.id || payload.deliveryId || payload.orderId || payload.external_order_id || '';
     const orderCode = payload.orderCode || payload.order_code || payload.shortOrderId || payload.code || '';
 
+    const externalId = payload.externalOrderId || payload.external_order_id || payload.externalId
+        || payload.providerOrderId || payload.globalOrderId || '';
+    const deliveryId = (typeof id === 'string' && id.startsWith('oma_')) ? id : (findOmaId(payload) || '');
+
     return {
-        id: String(id || ''),
+        id: String(deliveryId || id || ''),
+        deliveryId: String(deliveryId || ''),
+        externalId: String(externalId || ''),
         orderCode: String(orderCode || ''),
         name,
         phone: String(phone || '').trim(),
@@ -152,58 +230,130 @@ function normalizeDelivery(payload) {
     };
 }
 
-async function fetchDelivery(deliveryId, headers) {
-    const encoded = encodeURIComponent(deliveryId);
-    const json = await vendorFetch(`/api/1/deliveries/${encoded}`, headers);
-    const normalized = normalizeDelivery(json);
-    if (!normalized?.id) {
-        normalized.id = deliveryId;
-    }
-    return normalized;
+function buildExternalResolverPaths(ref, vendorHeader) {
+    const encoded = encodeURIComponent(ref);
+    const paths = [
+        `/api/1/deliveries/external/${encoded}`,
+        `/api/1/deliveries/by-external-id/${encoded}`,
+        `/api/1/deliveries/by-external-order-id/${encoded}`,
+        `/api/1/orders/${encoded}/delivery`,
+        `/api/1/orders/${encoded}`,
+        `/api/1/deliveries?externalOrderId=${encoded}`,
+        `/api/1/deliveries?externalId=${encoded}`,
+        `/api/1/deliveries?orderId=${encoded}`,
+        `/api/1/deliveries?external_order_id=${encoded}`
+    ];
+    vendorRefs(vendorHeader).forEach((vendorRef) => {
+        const vendor = encodeURIComponent(vendorRef);
+        paths.push(`/api/1/vendors/${vendor}/orders/${encoded}`);
+        paths.push(`/api/1/vendors/${vendor}/orders/${encoded}/delivery`);
+        paths.push(`/api/1/vendors/${vendor}/deliveries/${encoded}`);
+    });
+    return paths;
 }
 
-async function discoverLiveDeliveryIds(headers, vendorHeader) {
+async function resolveDeliveryPayload(ref, headers, vendorHeader, orderIndex) {
+    const clean = String(ref || '').trim();
+    if (!clean) throw new Error('Référence commande vide.');
+
+    if (clean.startsWith('oma_')) {
+        return vendorFetch(`/api/1/deliveries/${encodeURIComponent(clean)}`, headers);
+    }
+
+    const mapped = orderIndex?.get(clean);
+    if (mapped) {
+        return vendorFetch(`/api/1/deliveries/${encodeURIComponent(mapped)}`, headers);
+    }
+
     const errors = [];
-    for (const path of buildLiveListPaths(vendorHeader)) {
+    for (const path of buildExternalResolverPaths(clean, vendorHeader)) {
         try {
             const json = await vendorFetch(path, headers);
-            const ids = [...collectDeliveryIds(json)];
-            if (ids.length) {
-                return { ids, listPath: path };
+            const oma = findOmaId(json) || [...collectDeliveryIds(json)][0];
+            if (oma) {
+                return vendorFetch(`/api/1/deliveries/${encodeURIComponent(oma)}`, headers);
             }
-            errors.push(`${path}: réponse OK mais aucun id oma_ détecté`);
+            if (json && (json.customer || json.client)) return json;
         } catch (error) {
             errors.push(`${path}: ${error.message}`);
         }
     }
-    return { ids: [], listPath: null, errors };
+
+    throw new Error(`Référence ${clean} introuvable. Utilise l’external id affiché dans Glovo ou attends une synchro du tableau de bord.`);
+}
+
+async function fetchDelivery(deliveryId, headers, context = {}) {
+    const json = await resolveDeliveryPayload(deliveryId, headers, context.vendorHeader, context.orderIndex);
+    const normalized = normalizeDelivery(json);
+    if (!normalized?.id) normalized.id = deliveryId;
+    if (context.ref && !normalized.externalId) normalized.externalId = context.ref;
+    if (context.ref) normalized.lookupRef = context.ref;
+    return normalized;
+}
+
+async function discoverLiveBoard(headers, vendorHeader) {
+    const errors = [];
+    const orderIndex = new Map();
+    let listPath = null;
+    let ids = [];
+
+    for (const path of buildLiveListPaths(vendorHeader)) {
+        try {
+            const json = await vendorFetch(path, headers);
+            collectOrderIndex(json, orderIndex);
+            const found = [...collectDeliveryIds(json)];
+            if (found.length) {
+                ids = found;
+                listPath = path;
+                break;
+            }
+            if (orderIndex.size) {
+                listPath = path;
+                ids = [...new Set(orderIndex.values())];
+                break;
+            }
+            errors.push(`${path}: réponse OK mais aucune commande détectée`);
+        } catch (error) {
+            errors.push(`${path}: ${error.message}`);
+        }
+    }
+
+    return {
+        ids,
+        listPath,
+        errors,
+        orderIndex,
+        indexSize: orderIndex.size
+    };
 }
 
 async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = {}) {
     const headers = buildForwardHeaders(reqHeaders);
     const vendorHeader = reqHeaders['x-vendor-id'];
-    let ids = deliveryIds.filter(Boolean);
+    let refs = deliveryIds.filter(Boolean);
 
-    let listMeta = null;
-    if (!ids.length) {
-        const discovered = await discoverLiveDeliveryIds(headers, vendorHeader);
-        ids = discovered.ids;
-        listMeta = {
-            listPath: discovered.listPath,
-            listErrors: discovered.errors || []
-        };
+    const discovered = await discoverLiveBoard(headers, vendorHeader);
+    const orderIndex = discovered.orderIndex;
+    let listMeta = {
+        listPath: discovered.listPath,
+        listErrors: discovered.errors || [],
+        indexSize: discovered.indexSize
+    };
+
+    if (!refs.length) {
+        refs = discovered.ids;
     }
 
-    ids = ids.slice(0, Math.max(1, Math.min(Number(limit) || 20, 40)));
+    refs = refs.slice(0, Math.max(1, Math.min(Number(limit) || 20, 40)));
     const orders = [];
     const errors = [];
 
-    await Promise.all(ids.map(async (deliveryId) => {
+    await Promise.all(refs.map(async (ref) => {
         try {
-            const order = await fetchDelivery(deliveryId, headers);
+            const order = await fetchDelivery(ref, headers, { vendorHeader, orderIndex, ref });
             if (order) orders.push(order);
         } catch (error) {
-            errors.push({ id: deliveryId, message: error.message });
+            errors.push({ id: ref, message: error.message });
         }
     }));
 
@@ -214,7 +364,8 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
         listMeta,
         count: orders.length,
         orders,
-        errors
+        errors,
+        resolvedIndexSize: orderIndex.size
     };
 }
 
