@@ -8393,6 +8393,18 @@ const operatingCharges = fin.lines.operating;
                 else ticketBuckets[5].count += 1;
             });
 
+            const totalLossesValue = filteredLosses.reduce((sum, loss) => {
+                let lossCost = 0;
+                if (loss.type === 'product') {
+                    const product = productById.get(loss.itemId);
+                    if (product) lossCost = getCachedProductCost(product, ingredientById) * loss.quantity;
+                } else {
+                    const ingredient = ingredientById.get(loss.itemId);
+                    if (ingredient) lossCost = usableUnitCost(ingredient) * loss.quantity;
+                }
+                return sum + lossCost;
+            }, 0);
+
             // Même logique financière que le tableau de bord (CA HT, food cost théorique/réel, EBITDA, résultat net).
             const fin = computeProfitability({
                 orders: filteredOrders,
@@ -8466,18 +8478,6 @@ const operatingCharges = fin.lines.operating;
                     vsBestPractice
                 };
             });
-
-            const totalLossesValue = filteredLosses.reduce((sum, loss) => {
-                let lossCost = 0;
-                if (loss.type === 'product') {
-                    const product = productById.get(loss.itemId);
-                    if (product) lossCost = getCachedProductCost(product, ingredientById) * loss.quantity;
-                } else {
-                    const ingredient = ingredientById.get(loss.itemId);
-                    if (ingredient) lossCost = usableUnitCost(ingredient) * loss.quantity;
-                }
-                return sum + lossCost;
-            }, 0);
 
             const enrichProduct = (p) => ({
                 name: p.name,
