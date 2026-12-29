@@ -505,7 +505,7 @@ function mergeOrderRows(primary, fallback) {
     return merged;
 }
 
-async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = {}) {
+async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20, ingestedOrders = [] } = {}) {
     const headers = buildForwardHeaders(reqHeaders);
     const vendorHeader = reqHeaders['x-vendor-id'];
     let refs = sanitizeGlovoRefs(deliveryIds);
@@ -517,12 +517,23 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
         auth = { ok: false, status: 0, reason: 'network', message: error.message };
     }
 
+    (ingestedOrders || []).forEach((order) => {
+        if (order?.externalId && order?.deliveryId) refs.push(String(order.externalId));
+        else if (order?.externalId) refs.push(String(order.externalId));
+        else if (order?.deliveryId || order?.id) refs.push(order.deliveryId || order.id);
+    });
+    refs = sanitizeGlovoRefs(refs);
+
     const skipHeavyDiscovery = refs.length > 0;
     const discovered = skipHeavyDiscovery
         ? { ids: [], listPath: null, errors: [], orderIndex: new Map(), indexSize: 0, liveOrders: [] }
         : await discoverLiveBoard(headers, vendorHeader);
     const orderIndex = discovered.orderIndex;
     const preloaded = new Map();
+    (ingestedOrders || []).forEach((order) => {
+        const key = order.deliveryId || order.id || order.externalId;
+        if (key) preloaded.set(key, order);
+    });
     (discovered.liveOrders || []).forEach((order) => {
         const key = order.deliveryId || order.id;
         if (key) preloaded.set(key, order);
@@ -537,12 +548,13 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
         indexSize: discovered.indexSize,
         autoActive: Boolean(discovered.listPath && (discovered.liveOrders || []).length),
         autoActiveEmpty: !skipHeavyDiscovery && (activeEmpty || (!discovered.liveOrders?.length && !discovered.ids.length)),
-        manualRefs: refs.length,
+        manualRefs: deliveryIds.filter(Boolean).length,
+        ingestedCount: (ingestedOrders || []).length,
         authOk: auth?.ok !== false,
         authStatus: auth?.status || null,
         authReason: auth?.reason || null,
-        note: activeEmpty
-            ? 'Le portail « Accepted » ne passe pas par deliveries/active : colle les external id (ex. 101914491330) dans Références.'
+        note: activeEmpty && !(ingestedOrders || []).length
+            ? 'Active le pont Glovo Partner (script navigateur) pour détecter les commandes sans saisir d’id.'
             : null
     };
 
@@ -584,6 +596,7 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
     return {
         apiBase: DEFAULT_API_BASE,
         listMeta,
+        ingestedCount: (ingestedOrders || []).length,
         count: orders.length,
         orders,
         errors,
@@ -595,5 +608,8 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
 module.exports = {
     fetchLiveContacts,
     fetchDelivery,
-    normalizeDelivery
+    normalizeDelivery,
+    collectLiveOrderRecords,
+    findOmaId,
+    collectDeliveryIds
 };

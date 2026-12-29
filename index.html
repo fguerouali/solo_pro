@@ -2259,12 +2259,21 @@
     <div class="flex flex-wrap justify-between items-start gap-4 mb-4">
         <div>
             <h2 class="text-2xl font-semibold text-gray-800">Glovo — contacts clients</h2>
-            <p class="text-sm text-gray-500 max-w-2xl">Synchronisation auto des commandes Glovo en cours : polling du portail partenaire + partage des numéros dans Solo Pro (Firestore). Le jeton Bearer reste dans ce navigateur uniquement.</p>
+            <p class="text-sm text-gray-500 max-w-2xl">Les numéros arrivent automatiquement via un petit script sur l’onglet Glovo Partner (aucun id à saisir). Solo Pro complète le téléphone avec ton jeton Bearer. Partage Firestore entre postes.</p>
         </div>
         <p id="glovo-sync-status" class="text-xs text-gray-400"></p>
     </div>
-    <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-sm text-amber-900">
-        <strong>Auto-sync.</strong> Laisse Solo Pro ouvert sur un poste cuisine (avec le jeton enregistré et l’option auto activée) : chaque nouvelle commande détectée via <code class="text-xs">deliveries/active</code> est enregistrée ici et partagée avec les autres appareils connectés. Renouvelle le jeton si la synchro s’arrête (session Glovo expirée).
+    <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-6 text-sm text-emerald-900 space-y-3">
+        <p><strong>1. Pont Glovo Partner (une fois par poste)</strong> — Installe <a href="https://www.tampermonkey.net/" class="underline" target="_blank" rel="noopener">Tampermonkey</a>, copie le script ci-dessous, garde l’onglet <code class="text-xs">portal.glovoapp.com/live-orders</code> ouvert. Chaque commande vue par le portail est envoyée à Solo Pro sans saisie d’id.</p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+            <div>
+                <label for="glovo-bridge-key" class="block text-sm font-medium text-emerald-900 mb-1">Clé pont (générée ici)</label>
+                <input type="text" id="glovo-bridge-key" readonly class="input-style w-full font-mono text-xs bg-white" placeholder="Enregistre pour générer">
+            </div>
+            <button type="button" id="glovo-bridge-copy" class="btn-secondary text-sm">Copier le script Tampermonkey</button>
+        </div>
+        <textarea id="glovo-bridge-script" readonly rows="6" class="input-style w-full font-mono text-[11px] bg-white text-gray-700" placeholder="Enregistre la configuration Glovo pour générer le script…"></textarea>
+        <p class="text-xs text-emerald-800">2. Solo Pro (ce poste) : jeton Bearer + sync auto 15 s. Renouvelle le jeton si la synchro échoue (session expirée).</p>
     </div>
     <div class="bg-white rounded-2xl shadow-lg p-4 sm:p-6 mb-6 space-y-4" data-readonly-allowed="true">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2280,11 +2289,13 @@
                 <label for="glovo-poc-user-id" class="block text-sm font-medium text-gray-700 mb-1">x-user-id (optionnel)</label>
                 <input type="text" id="glovo-poc-user-id" class="input-style w-full font-mono text-sm" placeholder="UUID utilisateur portail">
             </div>
-            <div class="md:col-span-2">
-                <label for="glovo-poc-delivery-ids" class="block text-sm font-medium text-gray-700 mb-1">Références commande (secours)</label>
-                <input type="text" id="glovo-poc-delivery-ids" class="input-style w-full font-mono text-sm" placeholder="101914225903, oma_…, #44">
-                <p class="text-xs text-gray-500 mt-1">Colle les <strong>external id</strong> sous chaque commande Accepted (ex. <code>101914491330, 101914517399</code>), ou l’id complet <code>oma_…</code> (pas <code>oma_...</code>). Le # court seul (#470) ne suffit pas sans l’oma_.</p>
-            </div>
+            <details class="md:col-span-2 text-sm">
+                <summary class="cursor-pointer text-gray-600 font-medium">Références manuelles (secours, optionnel)</summary>
+                <div class="mt-2">
+                    <input type="text" id="glovo-poc-delivery-ids" class="input-style w-full font-mono text-sm" placeholder="external id ou oma_ complet">
+                    <p class="text-xs text-gray-500 mt-1">Normalement inutile si le pont Partner est actif.</p>
+                </div>
+            </details>
         </div>
         <div class="flex flex-wrap items-center gap-3">
             <button type="button" id="glovo-poc-save" class="btn-secondary text-sm">Enregistrer localement</button>
@@ -3137,7 +3148,8 @@ let allDailyPayments = [];
             user: 'solo_glovo_poc_user',
             ids: 'solo_glovo_poc_delivery_ids',
             auto: 'solo_glovo_poc_auto',
-            notify: 'solo_glovo_poc_notify_keys'
+            notify: 'solo_glovo_poc_notify_keys',
+            bridge: 'solo_glovo_bridge_key'
         };
         const GLOVO_POC_DEFAULT_VENDOR = 'R1ZfTUEtODg3NTY0';
         let allAppUsers = [];
@@ -3493,6 +3505,8 @@ let allDailyPayments = [];
             refreshGoogleReviews();
             loadLatestAiAnalysis();
             loadGlovoNotifyKeys();
+            refreshGlovoBridgeUi();
+            registerGlovoBridgeWithProxy();
             startGlovoBackgroundWatch();
             finishAppStartup();
         };
@@ -6153,6 +6167,79 @@ let allDailyPayments = [];
             return [...refs];
         };
 
+        const getOrCreateGlovoBridgeKey = () => {
+            try {
+                let key = sessionStorage.getItem(GLOVO_POC_KEYS.bridge);
+                if (!key) {
+                    key = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `solo-bridge-${Date.now()}`;
+                    sessionStorage.setItem(GLOVO_POC_KEYS.bridge, key);
+                }
+                return key;
+            } catch (error) {
+                return `solo-bridge-${Date.now()}`;
+            }
+        };
+
+        const buildGlovoBridgeUserScript = () => {
+            const bridgeKey = getOrCreateGlovoBridgeKey();
+            const proxyUrl = PROXY_URL || 'https://solo-proxy.onrender.com';
+            return `// ==UserScript==
+// @name Solo Pro — Pont Glovo Partner
+// @namespace solo-pro
+// @version 1
+// @match https://portal.glovoapp.com/*
+// @grant none
+// @run-at document-start
+(function () {
+  const PROXY = ${JSON.stringify(proxyUrl)};
+  const BRIDGE_KEY = ${JSON.stringify(bridgeKey)};
+  const shouldTrack = (url) => /restaurant-partners\\.com|deliveries/i.test(String(url || ''));
+  const forwardText = (text) => {
+    if (!text || !/oma_[0-9a-f-]{36}/i.test(text)) return;
+    fetch(PROXY + '/api/glovo/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Solo-Glovo-Bridge': BRIDGE_KEY },
+      body: text,
+      mode: 'cors',
+      credentials: 'omit',
+      keepalive: true
+    }).catch(() => {});
+  };
+  const origFetch = window.fetch;
+  window.fetch = async function (...args) {
+    const res = await origFetch.apply(this, args);
+    try {
+      const url = typeof args[0] === 'string' ? args[0] : args[0]?.url;
+      if (shouldTrack(url)) res.clone().text().then(forwardText).catch(() => {});
+    } catch (e) { /* ignore */ }
+    return res;
+  };
+})();`;
+        };
+
+        const refreshGlovoBridgeUi = () => {
+            const keyEl = document.getElementById('glovo-bridge-key');
+            const scriptEl = document.getElementById('glovo-bridge-script');
+            if (!keyEl || !scriptEl) return;
+            const key = getOrCreateGlovoBridgeKey();
+            keyEl.value = key;
+            scriptEl.value = buildGlovoBridgeUserScript();
+        };
+
+        const registerGlovoBridgeWithProxy = async () => {
+            if (!PROXY_URL) return;
+            const bridgeKey = getOrCreateGlovoBridgeKey();
+            try {
+                await fetch(`${PROXY_URL}/api/glovo/register-bridge`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Solo-Glovo-Bridge': bridgeKey },
+                    body: JSON.stringify({ bridgeKey })
+                });
+            } catch (error) {
+                console.warn('register-bridge', error);
+            }
+        };
+
         const getOrCreateGlovoDeviceId = () => {
             const key = 'solo_glovo_poc_device';
             try {
@@ -6275,6 +6362,8 @@ let allDailyPayments = [];
             } catch (error) {
                 console.error(error);
             }
+            refreshGlovoBridgeUi();
+            registerGlovoBridgeWithProxy();
             showToast('Configuration Glovo enregistrée dans ce navigateur.');
         };
 
@@ -6391,9 +6480,10 @@ let allDailyPayments = [];
                 if (hintEl) {
                     const parts = [];
                     const meta = payload.data?.listMeta || {};
-                    if (meta.autoActive) parts.push(`Auto : commande(s) via ${meta.listPath || 'deliveries/active'}`);
-                    else if (meta.autoActiveEmpty) {
-                        parts.push(meta.note || 'Auto : liste live indisponible (utilise les external id Accepted)');
+                    if (payload.data?.ingestedCount) parts.push(`Pont : ${payload.data.ingestedCount} commande(s) détectée(s)`);
+                    if (meta.autoActive) parts.push(`API live : ${meta.listPath || 'deliveries/active'}`);
+                    else if (meta.autoActiveEmpty && !payload.data?.ingestedCount) {
+                        parts.push(meta.note || 'Pont : installe le script Tampermonkey + onglet Glovo Partner ouvert');
                     }
                     if (meta.authReason === 'expired') parts.push('Jeton expiré — renouvelle le Bearer');
                     if (payload.data?.resolvedIndexSize) parts.push(`${payload.data.resolvedIndexSize} correspondance(s) external → delivery`);
@@ -6456,6 +6546,8 @@ let allDailyPayments = [];
 
         const initGlovoModule = () => {
             loadGlovoPocFromStorage();
+            refreshGlovoBridgeUi();
+            registerGlovoBridgeWithProxy();
             renderGlovoContacts();
             refreshGlovoContacts({ silent: true });
         };
@@ -6470,6 +6562,16 @@ let allDailyPayments = [];
         document.getElementById('glovo-poc-auto')?.addEventListener('change', () => {
             saveGlovoPocToStorage();
             startGlovoBackgroundWatch();
+        });
+        document.getElementById('glovo-bridge-copy')?.addEventListener('click', async () => {
+            refreshGlovoBridgeUi();
+            const script = document.getElementById('glovo-bridge-script')?.value || '';
+            try {
+                await navigator.clipboard.writeText(script);
+                showToast('Script Tampermonkey copié.');
+            } catch (error) {
+                showToast('Copie impossible — sélectionne le texte manuellement.');
+            }
         });
 
         // --- NAVIGATION ---

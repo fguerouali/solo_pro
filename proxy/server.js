@@ -5,11 +5,18 @@ const { getGoogleReviewsSummary } = require('./services/googleReviews');
 const { isConfigured: isAiConfigured, runAiAnalysis, runAiChat } = require('./services/aiAnalysis');
 const { runForecast } = require('./services/forecast');
 const { fetchLiveContacts, fetchDelivery } = require('./services/glovoPartner');
+const {
+    registerBridgeKey,
+    isBridgeAuthorized,
+    ingestJsonPayload,
+    listIngestedOrders
+} = require('./services/glovoIngest');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://solo-pro.onrender.com';
+const GLOVO_CORS_ORIGINS = [FRONTEND_URL, 'https://portal.glovoapp.com'];
 const POS_PROVIDER = (process.env.POS_PROVIDER || 'lacaisse').toLowerCase();
 
 const lacaisseProvider = new LaCaissePOSProvider();
@@ -46,7 +53,17 @@ if (!FRONTEND_URL) {
     console.warn('ATTENTION: La variable d\'environnement FRONTEND_URL n\'est pas définie.');
 }
 
-app.use(cors({ origin: FRONTEND_URL }));
+app.use(cors({
+    origin(origin, callback) {
+        if (!origin || GLOVO_CORS_ORIGINS.includes(origin)) {
+            callback(null, true);
+            return;
+        }
+        callback(null, false);
+    },
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'x-vendor-id', 'x-user-id', 'x-global-entity-id', 'x-rps-device', 'x-rps-client-app-name', 'x-rps-client-app-wrapper-type', 'x-app-version', 'x-app-name', 'x-solo-glovo-bridge']
+}));
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/health', (req, res) => {
@@ -56,7 +73,7 @@ app.get('/health', (req, res) => {
         lacaisseConfigured: lacaisseProvider.isConfigured(),
         googlePlacesConfigured: Boolean(process.env.GOOGLE_PLACES_API_KEY),
         openaiConfigured: isAiConfigured(),
-        routes: ['/api/login', '/api/sales', '/api/journal', '/api/google-reviews', '/api/ai-analysis', '/api/ai-chat', '/api/forecast', '/api/glovo/live-contacts', '/api/glovo/delivery/:id'],
+        routes: ['/api/login', '/api/sales', '/api/journal', '/api/google-reviews', '/api/ai-analysis', '/api/ai-chat', '/api/forecast', '/api/glovo/live-contacts', '/api/glovo/delivery/:id', '/api/glovo/ingest', '/api/glovo/ingest-queue', '/api/glovo/register-bridge'],
         version: 'ai-analysis-v2'
     });
 });
@@ -265,15 +282,39 @@ app.get('/api/google-reviews', async (req, res) => {
     }
 });
 
+app.post('/api/glovo/register-bridge', (req, res) => {
+    const key = req.body?.bridgeKey || req.headers['x-solo-glovo-bridge'];
+    if (!registerBridgeKey(key)) {
+        return res.status(400).json({ message: 'Clé pont invalide (min. 12 caractères).' });
+    }
+    return res.json({ code: 200, registered: true });
+});
+
+app.post('/api/glovo/ingest', (req, res) => {
+    const bridgeKey = req.headers['x-solo-glovo-bridge'];
+    if (!isBridgeAuthorized(bridgeKey)) {
+        return res.status(403).json({ message: 'Pont non autorisé. Enregistre la clé depuis Solo Pro.' });
+    }
+    const orders = ingestJsonPayload(req.body, 'bridge');
+    return res.json({ code: 200, count: orders.length });
+});
+
+app.get('/api/glovo/ingest-queue', (req, res) => {
+    const orders = listIngestedOrders();
+    res.json({ code: 200, data: { orders, count: orders.length } });
+});
+
 app.get('/api/glovo/live-contacts', async (req, res) => {
     try {
         const deliveryIds = String(req.query.ids || '')
             .split(',')
             .map((value) => value.trim())
             .filter(Boolean);
+        const ingestedOrders = listIngestedOrders();
         const data = await fetchLiveContacts(req.headers, {
             deliveryIds,
-            limit: req.query.limit
+            limit: req.query.limit,
+            ingestedOrders
         });
         res.json({ code: 200, data });
     } catch (error) {
