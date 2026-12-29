@@ -3149,7 +3149,7 @@ let allDailyPayments = [];
             ids: 'solo_glovo_poc_delivery_ids',
             auto: 'solo_glovo_poc_auto',
             notify: 'solo_glovo_poc_notify_keys',
-            bridge: 'solo_glovo_bridge_key'
+            bridge: 'solo_glovo_bridge_key_v2'
         };
         const GLOVO_POC_DEFAULT_VENDOR = 'R1ZfTUEtODg3NTY0';
         let allAppUsers = [];
@@ -6169,11 +6169,11 @@ let allDailyPayments = [];
 
         const getOrCreateGlovoBridgeKey = () => {
             try {
-                let key = sessionStorage.getItem(GLOVO_POC_KEYS.bridge);
+                let key = localStorage.getItem(GLOVO_POC_KEYS.bridge) || sessionStorage.getItem('solo_glovo_bridge_key');
                 if (!key) {
                     key = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `solo-bridge-${Date.now()}`;
-                    sessionStorage.setItem(GLOVO_POC_KEYS.bridge, key);
                 }
+                localStorage.setItem(GLOVO_POC_KEYS.bridge, key);
                 return key;
             } catch (error) {
                 return `solo-bridge-${Date.now()}`;
@@ -6186,7 +6186,7 @@ let allDailyPayments = [];
             return `// ==UserScript==
 // @name Solo Pro — Pont Glovo Partner
 // @namespace solo-pro
-// @version 1
+// @version 2
 // @match https://portal.glovoapp.com/*
 // @grant none
 // @run-at document-start
@@ -6194,13 +6194,13 @@ let allDailyPayments = [];
 (function () {
   const PROXY = ${JSON.stringify(proxyUrl)};
   const BRIDGE_KEY = ${JSON.stringify(bridgeKey)};
-  const shouldTrack = (url) => /restaurant-partners\\.com|deliveries/i.test(String(url || ''));
+  const shouldTrack = (url) => /restaurant-partners\\.com|deliveries|glovo/i.test(String(url || ''));
   const forwardText = (text) => {
     if (!text || !/oma_[0-9a-f-]{36}/i.test(text)) return;
     fetch(PROXY + '/api/glovo/ingest', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Solo-Glovo-Bridge': BRIDGE_KEY },
-      body: text,
+      body: JSON.stringify({ raw: text }),
       mode: 'cors',
       credentials: 'omit',
       keepalive: true
@@ -6210,10 +6210,24 @@ let allDailyPayments = [];
   window.fetch = async function (...args) {
     const res = await origFetch.apply(this, args);
     try {
-      const url = typeof args[0] === 'string' ? args[0] : args[0]?.url;
+      const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url);
       if (shouldTrack(url)) res.clone().text().then(forwardText).catch(() => {});
     } catch (e) { /* ignore */ }
     return res;
+  };
+  const origOpen = XMLHttpRequest.prototype.open;
+  const origSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    this.__soloGlovoUrl = url;
+    return origOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function () {
+    this.addEventListener('load', function () {
+      try {
+        if (shouldTrack(this.__soloGlovoUrl)) forwardText(this.responseText);
+      } catch (e) { /* ignore */ }
+    });
+    return origSend.apply(this, arguments);
   };
 })();`;
         };

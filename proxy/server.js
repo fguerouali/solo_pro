@@ -295,7 +295,8 @@ app.post('/api/glovo/ingest', (req, res) => {
     if (!isBridgeAuthorized(bridgeKey)) {
         return res.status(403).json({ message: 'Pont non autorisé. Enregistre la clé depuis Solo Pro.' });
     }
-    const orders = ingestJsonPayload(req.body, 'bridge');
+    const payload = req.body && typeof req.body.raw === 'string' ? req.body.raw : req.body;
+    const orders = ingestJsonPayload(payload, 'bridge');
     return res.json({ code: 200, count: orders.length });
 });
 

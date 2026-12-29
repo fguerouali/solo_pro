@@ -14,9 +14,14 @@ function registerBridgeKey(key) {
 
 function isBridgeAuthorized(headerValue) {
     const clean = String(headerValue || '').trim();
-    if (!clean) return false;
-    if (bridgeKeys.size === 0) return true;
-    return bridgeKeys.has(clean);
+    if (clean.length < 12) return false;
+    bridgeKeys.add(clean);
+    return true;
+}
+
+function extractOmaIdsFromText(text) {
+    const matches = String(text || '').match(/\boma_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi);
+    return matches ? [...new Set(matches)] : [];
 }
 
 function ingestJsonPayload(payload, source = 'bridge') {
@@ -26,13 +31,20 @@ function ingestJsonPayload(payload, source = 'bridge') {
         try {
             root = JSON.parse(root);
         } catch (error) {
-            return [];
+            const stubs = extractOmaIdsFromText(root).map((id) => ({ id, deliveryId: id }));
+            stubs.forEach((order) => storeOrder(order, source));
+            return stubs;
         }
     }
     const records = collectLiveOrderRecords(root);
     if (!records.length && typeof root === 'object') {
         const oma = findOmaId(root);
-        if (oma) records.push(root);
+        if (oma) records.push(typeof root.id === 'string' ? root : { ...root, id: oma, deliveryId: oma });
+    }
+    if (!records.length) {
+        extractOmaIdsFromText(JSON.stringify(root)).forEach((id) => {
+            records.push({ id, deliveryId: id });
+        });
     }
     const orders = records
         .map((entry) => normalizeDelivery(entry))
