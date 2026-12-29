@@ -2283,7 +2283,7 @@
             <div class="md:col-span-2">
                 <label for="glovo-poc-delivery-ids" class="block text-sm font-medium text-gray-700 mb-1">IDs livraison (secours, séparés par des virgules)</label>
                 <input type="text" id="glovo-poc-delivery-ids" class="input-style w-full font-mono text-sm" placeholder="oma_…, oma_…">
-                <p class="text-xs text-gray-500 mt-1">Si la liste automatique échoue, colle les identifiants vus dans l’URL <code>deliveries/oma_…</code> du portail.</p>
+                <p class="text-xs text-gray-500 mt-1">Si la liste auto est vide : dans Glovo Partner, ouvre <strong>Modifier la commande</strong> → DevTools → Network → requête <code>deliveries/oma_…</code> → colle l’URL ou l’id ici (plusieurs possibles, séparés par une virgule).</p>
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-3">
@@ -6111,6 +6111,26 @@ let allDailyPayments = [];
 
         const glovoEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
+        const extractGlovoDeliveryIds = (text) => {
+            if (!text) return [];
+            const matches = text.match(/\boma_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi) || [];
+            return [...new Set(matches)];
+        };
+
+        const getOrCreateGlovoDeviceId = () => {
+            const key = 'solo_glovo_poc_device';
+            try {
+                let id = sessionStorage.getItem(key);
+                if (!id) {
+                    id = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `solo-${Date.now()}`;
+                    sessionStorage.setItem(key, id);
+                }
+                return id;
+            } catch (error) {
+                return `solo-${Date.now()}`;
+            }
+        };
+
         const loadGlovoPocFromStorage = () => {
             const tokenEl = document.getElementById('glovo-poc-token');
             const vendorEl = document.getElementById('glovo-poc-vendor-id');
@@ -6177,7 +6197,11 @@ let allDailyPayments = [];
             const headers = {
                 Authorization: rawToken.startsWith('Bearer ') ? rawToken : `Bearer ${rawToken}`,
                 'x-vendor-id': vendorId,
-                'x-global-entity-id': 'GV_MA'
+                'x-global-entity-id': 'GV_MA',
+                'x-rps-device': getOrCreateGlovoDeviceId(),
+                'x-rps-client-app-name': 'OneWeb',
+                'x-rps-client-app-wrapper-type': 'Web',
+                'x-app-version': '5.11.16'
             };
             if (userId) headers['x-user-id'] = userId;
             return headers;
@@ -6223,15 +6247,16 @@ let allDailyPayments = [];
                 if (!silent) showToast('Colle d’abord le jeton Bearer Glovo.');
                 return;
             }
-            const ids = document.getElementById('glovo-poc-delivery-ids')?.value?.trim()
+            const rawIds = document.getElementById('glovo-poc-delivery-ids')?.value?.trim()
                 || sessionStorage.getItem(GLOVO_POC_KEYS.ids)
                 || '';
+            const extractedIds = extractGlovoDeliveryIds(rawIds);
             const statusEl = document.getElementById('glovo-sync-status');
             const hintEl = document.getElementById('glovo-contacts-hint');
             glovoFetchInFlight = true;
             if (statusEl) statusEl.textContent = 'Synchronisation…';
             try {
-                const query = ids ? `?ids=${encodeURIComponent(ids)}` : '';
+                const query = extractedIds.length ? `?ids=${encodeURIComponent(extractedIds.join(','))}` : '';
                 const response = await fetch(`${PROXY_URL}/api/glovo/live-contacts${query}`, { headers });
                 const payload = await response.json().catch(() => ({}));
                 if (!response.ok) {
@@ -6245,9 +6270,10 @@ let allDailyPayments = [];
                     const parts = [];
                     if (payload.data?.listMeta?.listPath) parts.push(`Liste : ${payload.data.listMeta.listPath}`);
                     if (payload.data?.errors?.length) parts.push(`${payload.data.errors.length} livraison(s) en erreur`);
-                    if (payload.data?.listMeta?.listErrors?.length) {
-                        parts.push('Liste auto indisponible — utilise les IDs livraison en secours.');
+                    if (!extractedIds.length && payload.data?.listMeta?.listErrors?.length) {
+                        parts.push('Liste auto indisponible — colle les URLs deliveries/oma_… dans le champ secours.');
                     }
+                    if (extractedIds.length) parts.push(`${extractedIds.length} livraison(s) en secours`);
                     hintEl.textContent = parts.join(' · ');
                 }
             } catch (error) {
