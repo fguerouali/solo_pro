@@ -871,7 +871,8 @@
                     <button class="tab-link" data-tab="ingredients"><i class="fas fa-box mr-2"></i>Stock</button>
                     <button class="tab-link" data-tab="products"><i class="fas fa-utensils mr-2"></i>Produits</button>
                     <button class="tab-link" data-tab="purchases"><i class="fas fa-truck mr-2"></i>Achats</button>
-                    <button class="tab-link" data-tab="orders"><i class="fas fa-receipt mr-2"></i>Ventes & Pertes</button>
+					<button class="tab-link" data-tab="orders"><i class="fas fa-receipt mr-2"></i>Ventes & Pertes</button>
+					<button class="tab-link" data-tab="glovo"><i class="fas fa-motorcycle mr-2"></i>Glovo</button>
 					<button class="tab-link" data-tab="charges"><i class="fas fa-file-invoice-dollar mr-2"></i>Charges</button>
 					<button class="tab-link" data-tab="rh"><i class="fas fa-users mr-2"></i>RH</button>
 					<button class="tab-link" data-tab="planning"><i class="fas fa-calendar-week mr-2"></i>Planning</button>
@@ -2254,6 +2255,68 @@
     </div>
 </div>
 
+<div id="glovo-content" class="tab-content">
+    <div class="flex flex-wrap justify-between items-start gap-4 mb-4">
+        <div>
+            <h2 class="text-2xl font-semibold text-gray-800">Glovo — contacts clients</h2>
+            <p class="text-sm text-gray-500 max-w-2xl">POC test : numéros des commandes en cours via le portail partenaire. Le jeton reste dans ce navigateur (sessionStorage), jamais enregistré côté serveur.</p>
+        </div>
+        <p id="glovo-sync-status" class="text-xs text-gray-400"></p>
+    </div>
+    <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-sm text-amber-900">
+        <strong>POC uniquement.</strong> Copie le jeton <code class="text-xs">Bearer</code> depuis Glovo Partner (DevTools → Network → une requête <code class="text-xs">deliveries</code>). Ne partage pas ce jeton. Pour la production, passe par l’intégration officielle Glovo (webhooks).
+    </div>
+    <div class="bg-white rounded-2xl shadow-lg p-4 sm:p-6 mb-6 space-y-4" data-readonly-allowed="true">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="md:col-span-2">
+                <label for="glovo-poc-token" class="block text-sm font-medium text-gray-700 mb-1">Jeton Bearer (session Glovo Partner)</label>
+                <input type="password" id="glovo-poc-token" autocomplete="off" class="input-style w-full font-mono text-sm" placeholder="Coller le jeton sans le préfixe Bearer">
+            </div>
+            <div>
+                <label for="glovo-poc-vendor-id" class="block text-sm font-medium text-gray-700 mb-1">x-vendor-id</label>
+                <input type="text" id="glovo-poc-vendor-id" class="input-style w-full font-mono text-sm" placeholder="R1ZfTUEtODg3NTY0">
+            </div>
+            <div>
+                <label for="glovo-poc-user-id" class="block text-sm font-medium text-gray-700 mb-1">x-user-id (optionnel)</label>
+                <input type="text" id="glovo-poc-user-id" class="input-style w-full font-mono text-sm" placeholder="UUID utilisateur portail">
+            </div>
+            <div class="md:col-span-2">
+                <label for="glovo-poc-delivery-ids" class="block text-sm font-medium text-gray-700 mb-1">IDs livraison (secours, séparés par des virgules)</label>
+                <input type="text" id="glovo-poc-delivery-ids" class="input-style w-full font-mono text-sm" placeholder="oma_…, oma_…">
+                <p class="text-xs text-gray-500 mt-1">Si la liste automatique échoue, colle les identifiants vus dans l’URL <code>deliveries/oma_…</code> du portail.</p>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+            <button type="button" id="glovo-poc-save" class="btn-secondary text-sm">Enregistrer localement</button>
+            <button type="button" id="glovo-poc-refresh" class="btn-primary text-sm"><i class="fas fa-sync-alt mr-2"></i>Actualiser</button>
+            <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" id="glovo-poc-auto" class="rounded border-gray-300" checked>
+                Actualisation auto (20 s)
+            </label>
+            <button type="button" id="glovo-poc-clear" class="text-sm text-red-600 hover:text-red-800">Effacer le jeton</button>
+        </div>
+    </div>
+    <div class="bg-white rounded-2xl shadow-lg overflow-hidden">
+        <div class="overflow-x-auto">
+        <table class="min-w-full text-sm">
+            <thead class="bg-gray-50 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                <tr>
+                    <th class="px-4 py-3">Commande</th>
+                    <th class="px-4 py-3">Client</th>
+                    <th class="px-4 py-3">Téléphone</th>
+                    <th class="px-4 py-3">Statut</th>
+                    <th class="px-4 py-3 text-right">Total</th>
+                </tr>
+            </thead>
+            <tbody id="glovo-contacts-body">
+                <tr><td colspan="5" class="px-4 py-8 text-center text-gray-500">Configure le jeton puis actualise.</td></tr>
+            </tbody>
+        </table>
+        </div>
+    </div>
+    <p id="glovo-contacts-hint" class="text-xs text-gray-400 mt-3"></p>
+</div>
+
 <div id="planning-content" class="tab-content">
     <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
         <div>
@@ -2986,6 +3049,7 @@
             { id: 'products', label: 'Produits' },
             { id: 'purchases', label: 'Achats' },
             { id: 'orders', label: 'Ventes & Pertes' },
+            { id: 'glovo', label: 'Glovo' },
             { id: 'charges', label: 'Charges' },
             { id: 'rh', label: 'RH' },
             { id: 'planning', label: 'Planning' },
@@ -3059,6 +3123,17 @@ let allDailyPayments = [];
         let planningSaveTimer = null;
         let planningDirty = false;
         let planningRenderQueued = false;
+        let glovoPollTimer = null;
+        let glovoFetchInFlight = false;
+        let glovoLastContacts = [];
+        const GLOVO_POC_KEYS = {
+            token: 'solo_glovo_poc_token',
+            vendor: 'solo_glovo_poc_vendor',
+            user: 'solo_glovo_poc_user',
+            ids: 'solo_glovo_poc_delivery_ids',
+            auto: 'solo_glovo_poc_auto'
+        };
+        const GLOVO_POC_DEFAULT_VENDOR = 'R1ZfTUEtODg3NTY0';
         let allAppUsers = [];
         let allActivityLogs = [];
         let activityLogsListenerStarted = false;
@@ -6034,6 +6109,194 @@ let allDailyPayments = [];
             }
         };
 
+        const glovoEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+        const loadGlovoPocFromStorage = () => {
+            const tokenEl = document.getElementById('glovo-poc-token');
+            const vendorEl = document.getElementById('glovo-poc-vendor-id');
+            const userEl = document.getElementById('glovo-poc-user-id');
+            const idsEl = document.getElementById('glovo-poc-delivery-ids');
+            const autoEl = document.getElementById('glovo-poc-auto');
+            try {
+                if (tokenEl) tokenEl.value = sessionStorage.getItem(GLOVO_POC_KEYS.token) || '';
+                if (vendorEl) vendorEl.value = sessionStorage.getItem(GLOVO_POC_KEYS.vendor) || GLOVO_POC_DEFAULT_VENDOR;
+                if (userEl) userEl.value = sessionStorage.getItem(GLOVO_POC_KEYS.user) || '';
+                if (idsEl) idsEl.value = sessionStorage.getItem(GLOVO_POC_KEYS.ids) || '';
+                if (autoEl) autoEl.checked = sessionStorage.getItem(GLOVO_POC_KEYS.auto) !== '0';
+            } catch (error) {
+                console.error(error);
+            }
+        };
+
+        const saveGlovoPocToStorage = () => {
+            const token = document.getElementById('glovo-poc-token')?.value?.trim() || '';
+            const vendor = document.getElementById('glovo-poc-vendor-id')?.value?.trim() || GLOVO_POC_DEFAULT_VENDOR;
+            const user = document.getElementById('glovo-poc-user-id')?.value?.trim() || '';
+            const ids = document.getElementById('glovo-poc-delivery-ids')?.value?.trim() || '';
+            const auto = document.getElementById('glovo-poc-auto')?.checked ? '1' : '0';
+            try {
+                if (token) sessionStorage.setItem(GLOVO_POC_KEYS.token, token);
+                else sessionStorage.removeItem(GLOVO_POC_KEYS.token);
+                sessionStorage.setItem(GLOVO_POC_KEYS.vendor, vendor);
+                if (user) sessionStorage.setItem(GLOVO_POC_KEYS.user, user);
+                else sessionStorage.removeItem(GLOVO_POC_KEYS.user);
+                if (ids) sessionStorage.setItem(GLOVO_POC_KEYS.ids, ids);
+                else sessionStorage.removeItem(GLOVO_POC_KEYS.ids);
+                sessionStorage.setItem(GLOVO_POC_KEYS.auto, auto);
+            } catch (error) {
+                console.error(error);
+            }
+            showToast('Configuration Glovo enregistrée dans ce navigateur.');
+        };
+
+        const clearGlovoPocStorage = () => {
+            try {
+                Object.values(GLOVO_POC_KEYS).forEach((key) => sessionStorage.removeItem(key));
+            } catch (error) {
+                console.error(error);
+            }
+            const tokenEl = document.getElementById('glovo-poc-token');
+            if (tokenEl) tokenEl.value = '';
+            loadGlovoPocFromStorage();
+            glovoLastContacts = [];
+            renderGlovoContacts();
+            showToast('Jeton Glovo effacé de ce navigateur.');
+        };
+
+        const buildGlovoPocHeaders = () => {
+            const rawToken = document.getElementById('glovo-poc-token')?.value?.trim()
+                || sessionStorage.getItem(GLOVO_POC_KEYS.token)
+                || '';
+            if (!rawToken) return null;
+            const vendorId = document.getElementById('glovo-poc-vendor-id')?.value?.trim()
+                || sessionStorage.getItem(GLOVO_POC_KEYS.vendor)
+                || GLOVO_POC_DEFAULT_VENDOR;
+            const userId = document.getElementById('glovo-poc-user-id')?.value?.trim()
+                || sessionStorage.getItem(GLOVO_POC_KEYS.user)
+                || '';
+            const headers = {
+                Authorization: rawToken.startsWith('Bearer ') ? rawToken : `Bearer ${rawToken}`,
+                'x-vendor-id': vendorId,
+                'x-global-entity-id': 'GV_MA'
+            };
+            if (userId) headers['x-user-id'] = userId;
+            return headers;
+        };
+
+        const renderGlovoContacts = () => {
+            const body = document.getElementById('glovo-contacts-body');
+            const hint = document.getElementById('glovo-contacts-hint');
+            if (!body) return;
+            if (!glovoLastContacts.length) {
+                body.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-gray-500">Aucun contact récupéré pour le moment.</td></tr>';
+                if (hint && !hint.textContent) hint.textContent = '';
+                return;
+            }
+            body.innerHTML = glovoLastContacts.map((order) => {
+                const phone = order.phone || '';
+                const phoneDigits = phone.replace(/[^\d+]/g, '');
+                const phoneCell = phone
+                    ? `<a href="tel:${glovoEscape(phoneDigits)}" class="font-semibold text-green-700 hover:text-green-900">${glovoEscape(phone)}</a>`
+                    : '<span class="text-gray-400">—</span>';
+                const label = order.orderCode || order.id || '—';
+                const total = order.total != null && !Number.isNaN(order.total)
+                    ? `${Number(order.total).toFixed(2)} ${order.currency || 'MAD'}`
+                    : '—';
+                return `<tr class="border-t border-gray-100 hover:bg-gray-50">
+                    <td class="px-4 py-3 font-medium text-gray-900">${glovoEscape(label)}</td>
+                    <td class="px-4 py-3 text-gray-800">${glovoEscape(order.name || '—')}</td>
+                    <td class="px-4 py-3">${phoneCell}</td>
+                    <td class="px-4 py-3 text-gray-600">${glovoEscape(order.status || '—')}</td>
+                    <td class="px-4 py-3 text-right text-gray-800">${glovoEscape(total)}</td>
+                </tr>`;
+            }).join('');
+        };
+
+        const refreshGlovoContacts = async ({ silent } = {}) => {
+            if (glovoFetchInFlight) return;
+            if (!PROXY_URL) {
+                if (!silent) showToast('Proxy non configuré.');
+                return;
+            }
+            const headers = buildGlovoPocHeaders();
+            if (!headers) {
+                if (!silent) showToast('Colle d’abord le jeton Bearer Glovo.');
+                return;
+            }
+            const ids = document.getElementById('glovo-poc-delivery-ids')?.value?.trim()
+                || sessionStorage.getItem(GLOVO_POC_KEYS.ids)
+                || '';
+            const statusEl = document.getElementById('glovo-sync-status');
+            const hintEl = document.getElementById('glovo-contacts-hint');
+            glovoFetchInFlight = true;
+            if (statusEl) statusEl.textContent = 'Synchronisation…';
+            try {
+                const query = ids ? `?ids=${encodeURIComponent(ids)}` : '';
+                const response = await fetch(`${PROXY_URL}/api/glovo/live-contacts${query}`, { headers });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(payload.message || `Erreur ${response.status}`);
+                }
+                glovoLastContacts = Array.isArray(payload.data?.orders) ? payload.data.orders : [];
+                renderGlovoContacts();
+                const now = new Date();
+                if (statusEl) statusEl.textContent = `Dernière mise à jour : ${now.toLocaleTimeString('fr-FR')}`;
+                if (hintEl) {
+                    const parts = [];
+                    if (payload.data?.listMeta?.listPath) parts.push(`Liste : ${payload.data.listMeta.listPath}`);
+                    if (payload.data?.errors?.length) parts.push(`${payload.data.errors.length} livraison(s) en erreur`);
+                    if (payload.data?.listMeta?.listErrors?.length) {
+                        parts.push('Liste auto indisponible — utilise les IDs livraison en secours.');
+                    }
+                    hintEl.textContent = parts.join(' · ');
+                }
+            } catch (error) {
+                console.error(error);
+                if (!silent) showToast(error.message || 'Impossible de récupérer les contacts Glovo.');
+                if (statusEl) statusEl.textContent = 'Erreur de synchronisation';
+                if (hintEl) hintEl.textContent = error.message || '';
+            } finally {
+                glovoFetchInFlight = false;
+            }
+        };
+
+        const stopGlovoPolling = () => {
+            if (glovoPollTimer) {
+                clearInterval(glovoPollTimer);
+                glovoPollTimer = null;
+            }
+        };
+
+        const startGlovoPolling = () => {
+            stopGlovoPolling();
+            const autoOn = document.getElementById('glovo-poc-auto')?.checked
+                ?? sessionStorage.getItem(GLOVO_POC_KEYS.auto) !== '0';
+            if (!autoOn) return;
+            glovoPollTimer = setInterval(() => {
+                if (activeModuleId() !== 'glovo') return;
+                refreshGlovoContacts({ silent: true });
+            }, 20000);
+        };
+
+        const initGlovoModule = () => {
+            loadGlovoPocFromStorage();
+            renderGlovoContacts();
+            refreshGlovoContacts({ silent: true });
+            startGlovoPolling();
+        };
+
+        document.getElementById('glovo-poc-save')?.addEventListener('click', () => {
+            saveGlovoPocToStorage();
+            refreshGlovoContacts();
+            startGlovoPolling();
+        });
+        document.getElementById('glovo-poc-refresh')?.addEventListener('click', () => refreshGlovoContacts());
+        document.getElementById('glovo-poc-clear')?.addEventListener('click', () => clearGlovoPocStorage());
+        document.getElementById('glovo-poc-auto')?.addEventListener('change', () => {
+            saveGlovoPocToStorage();
+            startGlovoPolling();
+        });
+
         // --- NAVIGATION ---
         document.querySelectorAll('.tab-link').forEach(tab => {
             tab.addEventListener('click', () => {
@@ -6054,6 +6317,8 @@ let allDailyPayments = [];
                 if (moduleId === 'inventaire') renderInventaire();
                 if (moduleId === 'marketing') renderMarketing();
                 if (moduleId === 'planning') renderPlanning();
+                if (moduleId === 'glovo') initGlovoModule();
+                else stopGlovoPolling();
                 if (moduleId === 'b2b') renderB2bModule();
                 if (moduleId === 'logs') {
                     listenToActivityLogs();

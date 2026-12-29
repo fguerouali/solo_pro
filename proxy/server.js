@@ -4,6 +4,7 @@ const LaCaissePOSProvider = require('./providers/lacaisseProvider');
 const { getGoogleReviewsSummary } = require('./services/googleReviews');
 const { isConfigured: isAiConfigured, runAiAnalysis, runAiChat } = require('./services/aiAnalysis');
 const { runForecast } = require('./services/forecast');
+const { fetchLiveContacts, fetchDelivery } = require('./services/glovoPartner');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -55,7 +56,7 @@ app.get('/health', (req, res) => {
         lacaisseConfigured: lacaisseProvider.isConfigured(),
         googlePlacesConfigured: Boolean(process.env.GOOGLE_PLACES_API_KEY),
         openaiConfigured: isAiConfigured(),
-        routes: ['/api/login', '/api/sales', '/api/journal', '/api/google-reviews', '/api/ai-analysis', '/api/ai-chat', '/api/forecast'],
+        routes: ['/api/login', '/api/sales', '/api/journal', '/api/google-reviews', '/api/ai-analysis', '/api/ai-chat', '/api/forecast', '/api/glovo/live-contacts', '/api/glovo/delivery/:id'],
         version: 'ai-analysis-v2'
     });
 });
@@ -260,6 +261,41 @@ app.get('/api/google-reviews', async (req, res) => {
         res.status(status).json({
             message: error.message,
             code: error.code || 'GOOGLE_REVIEWS_ERROR'
+        });
+    }
+});
+
+app.get('/api/glovo/live-contacts', async (req, res) => {
+    try {
+        const deliveryIds = String(req.query.ids || '')
+            .split(',')
+            .map((value) => value.trim())
+            .filter(Boolean);
+        const data = await fetchLiveContacts(req.headers, {
+            deliveryIds,
+            limit: req.query.limit
+        });
+        res.json({ code: 200, data });
+    } catch (error) {
+        console.error('Error in /api/glovo/live-contacts:', error);
+        const status = error.code === 'MISSING_GLOVO_TOKEN' ? 401 : (error.status || 500);
+        res.status(status).json({
+            message: error.message || 'Erreur Glovo',
+            code: error.code || 'GLOVO_ERROR'
+        });
+    }
+});
+
+app.get('/api/glovo/delivery/:id', async (req, res) => {
+    try {
+        const order = await fetchDelivery(req.params.id, req.headers);
+        res.json({ code: 200, data: order });
+    } catch (error) {
+        console.error('Error in /api/glovo/delivery:', error);
+        const status = error.code === 'MISSING_GLOVO_TOKEN' ? 401 : (error.status || 500);
+        res.status(status).json({
+            message: error.message || 'Erreur Glovo',
+            code: error.code || 'GLOVO_ERROR'
         });
     }
 });
