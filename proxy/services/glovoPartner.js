@@ -82,7 +82,7 @@ function buildLiveListPaths(vendorHeader) {
     return [...paths];
 }
 
-async function vendorFetch(path, headers, { method = 'GET', body } = {}) {
+async function vendorFetchRaw(path, headers, { method = 'GET', body } = {}) {
     const url = `${DEFAULT_API_BASE.replace(/\/$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
     const response = await fetch(url, {
         method,
@@ -98,15 +98,64 @@ async function vendorFetch(path, headers, { method = 'GET', body } = {}) {
         json = null;
     }
 
-    if (!response.ok) {
-        const message = json?.message || json?.error || text || `HTTP ${response.status}`;
+    return { ok: response.ok, status: response.status, json, text };
+}
+
+async function vendorFetch(path, headers, options = {}) {
+    const result = await vendorFetchRaw(path, headers, options);
+    if (!result.ok) {
+        const message = result.json?.message || result.json?.error || result.text || `HTTP ${result.status}`;
         const err = new Error(message);
-        err.status = response.status;
+        err.status = result.status;
         err.code = 'GLOVO_UPSTREAM_ERROR';
         throw err;
     }
+    return result.json;
+}
 
-    return json;
+function platformVendorNumeric(vendorHeader) {
+    for (const ref of vendorRefs(vendorHeader)) {
+        const head = String(ref).split(';')[0];
+        if (/^\d+$/.test(head)) return head;
+    }
+    return '887564';
+}
+
+function isLiveOrderRecord(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const oma = value.id || value.deliveryId;
+    const hasOma = typeof oma === 'string' && oma.startsWith('oma_');
+    const customer = value.customer || value.client;
+    const phone = customer?.phone || customer?.phone_number;
+    return hasOma || Boolean(phone && (value.externalId || value.externalOrderId));
+}
+
+function collectLiveOrderRecords(value, bucket = []) {
+    if (value == null) return bucket;
+    if (isLiveOrderRecord(value)) {
+        bucket.push(value);
+        return bucket;
+    }
+    if (Array.isArray(value)) {
+        value.forEach((entry) => collectLiveOrderRecords(entry, bucket));
+        return bucket;
+    }
+    if (typeof value === 'object') {
+        ['orders', 'deliveries', 'items', 'data', 'results', 'activeOrders', 'liveOrders'].forEach((key) => {
+            if (Array.isArray(value[key])) value[key].forEach((entry) => collectLiveOrderRecords(entry, bucket));
+        });
+    }
+    return bucket;
+}
+
+function buildActiveDeliveryPaths(vendorHeader) {
+    const paths = new Set(['/api/1/deliveries/active']);
+    vendorRefs(vendorHeader).forEach((ref) => {
+        const encoded = encodeURIComponent(ref);
+        paths.add(`/api/1/deliveries/active?vendorId=${encoded}`);
+        paths.add(`/api/1/vendors/${encoded}/deliveries/active`);
+    });
+    return [...paths];
 }
 
 const EXTERNAL_REF_KEYS = [
@@ -210,7 +259,7 @@ function normalizeDelivery(payload) {
     const last = customer.lastName || customer.last_name || '';
     const name = [first, last].filter(Boolean).join(' ').trim() || customer.name || '';
     const id = payload.id || payload.deliveryId || payload.orderId || payload.external_order_id || '';
-    const orderCode = payload.orderCode || payload.order_code || payload.shortOrderId || payload.code || '';
+    const orderCode = payload.orderCode || payload.order_code || payload.shortCode || payload.shortOrderId || payload.code || '';
 
     const externalId = payload.externalOrderId || payload.external_order_id || payload.externalId
         || payload.providerOrderId || payload.globalOrderId || '';
@@ -232,7 +281,11 @@ function normalizeDelivery(payload) {
 
 function buildExternalResolverPaths(ref, vendorHeader) {
     const encoded = encodeURIComponent(ref);
+    const vendorNum = platformVendorNumeric(vendorHeader);
+    const entity = DEFAULT_GLOBAL_ENTITY;
     const paths = [
+        `/api/1/platforms/${entity}/vendors/${vendorNum}/orders/${encoded}`,
+        `/api/1/platforms/${entity}/vendors/${vendorNum}/orders/${encoded}/delivery`,
         `/api/1/deliveries/external/${encoded}`,
         `/api/1/deliveries/by-external-id/${encoded}`,
         `/api/1/deliveries/by-external-order-id/${encoded}`,
@@ -291,11 +344,56 @@ async function fetchDelivery(deliveryId, headers, context = {}) {
     return normalized;
 }
 
+async function discoverActiveDeliveries(headers, vendorHeader) {
+    const errors = [];
+    for (const path of buildActiveDeliveryPaths(vendorHeader)) {
+        const result = await vendorFetchRaw(path, headers);
+        if (result.status === 404) {
+            const msg = result.json?.message || result.text || '404';
+            errors.push(`${path}: ${msg}`);
+            continue;
+        }
+        if (!result.ok) {
+            errors.push(`${path}: HTTP ${result.status}`);
+            continue;
+        }
+        const records = collectLiveOrderRecords(result.json);
+        const orders = records.map((entry) => normalizeDelivery(entry)).filter((row) => row && (row.phone || row.deliveryId || row.id));
+        if (orders.length) {
+            const ids = [...new Set(orders.map((row) => row.deliveryId || row.id).filter(Boolean))];
+            return { orders, ids, listPath: path, errors };
+        }
+        errors.push(`${path}: réponse OK mais aucune commande détectée`);
+    }
+    return { orders: [], ids: [], listPath: null, errors };
+}
+
 async function discoverLiveBoard(headers, vendorHeader) {
     const errors = [];
     const orderIndex = new Map();
     let listPath = null;
     let ids = [];
+    let liveOrders = [];
+
+    const active = await discoverActiveDeliveries(headers, vendorHeader);
+    active.errors.forEach((entry) => errors.push(entry));
+    if (active.orders.length) {
+        liveOrders = active.orders;
+        ids = active.ids;
+        listPath = active.listPath;
+        active.orders.forEach((order) => {
+            if (order.externalId && order.deliveryId) orderIndex.set(String(order.externalId), order.deliveryId);
+            if (order.orderCode && order.deliveryId) orderIndex.set(String(order.orderCode), order.deliveryId);
+        });
+        return {
+            ids,
+            listPath,
+            errors,
+            orderIndex,
+            indexSize: orderIndex.size,
+            liveOrders
+        };
+    }
 
     for (const path of buildLiveListPaths(vendorHeader)) {
         try {
@@ -323,8 +421,21 @@ async function discoverLiveBoard(headers, vendorHeader) {
         listPath,
         errors,
         orderIndex,
-        indexSize: orderIndex.size
+        indexSize: orderIndex.size,
+        liveOrders: []
     };
+}
+
+function mergeOrderRows(primary, fallback) {
+    const key = primary.deliveryId || primary.id || fallback.deliveryId || fallback.id;
+    if (!key) return primary.phone ? primary : fallback;
+    const merged = { ...fallback, ...primary };
+    ['name', 'phone', 'externalId', 'orderCode', 'status', 'total', 'currency', 'promisedTime'].forEach((field) => {
+        if (!merged[field] && fallback[field]) merged[field] = fallback[field];
+    });
+    merged.id = merged.deliveryId || merged.id || key;
+    merged.deliveryId = merged.deliveryId || merged.id;
+    return merged;
 }
 
 async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = {}) {
@@ -334,29 +445,47 @@ async function fetchLiveContacts(reqHeaders, { deliveryIds = [], limit = 20 } = 
 
     const discovered = await discoverLiveBoard(headers, vendorHeader);
     const orderIndex = discovered.orderIndex;
+    const preloaded = new Map();
+    (discovered.liveOrders || []).forEach((order) => {
+        const key = order.deliveryId || order.id;
+        if (key) preloaded.set(key, order);
+    });
+
     let listMeta = {
         listPath: discovered.listPath,
         listErrors: discovered.errors || [],
-        indexSize: discovered.indexSize
+        indexSize: discovered.indexSize,
+        autoActive: Boolean(discovered.listPath && (discovered.liveOrders || []).length),
+        autoActiveEmpty: Boolean(discovered.listPath && !(discovered.liveOrders || []).length)
+            || (discovered.errors || []).some((line) => String(line).includes('deliveries/active') && String(line).includes('Could not find'))
     };
 
     if (!refs.length) {
         refs = discovered.ids;
     }
 
-    refs = refs.slice(0, Math.max(1, Math.min(Number(limit) || 20, 40)));
-    const orders = [];
+    const maxRows = Math.min(Number(limit) || 20, 40);
+    refs = refs.slice(0, maxRows);
+    const ordersByKey = new Map(preloaded);
     const errors = [];
 
     await Promise.all(refs.map(async (ref) => {
         try {
             const order = await fetchDelivery(ref, headers, { vendorHeader, orderIndex, ref });
-            if (order) orders.push(order);
+            if (!order) return;
+            const key = order.deliveryId || order.id || ref;
+            const existing = ordersByKey.get(key);
+            ordersByKey.set(key, existing ? mergeOrderRows(order, existing) : order);
         } catch (error) {
             errors.push({ id: ref, message: error.message });
         }
     }));
 
+    preloaded.forEach((order, key) => {
+        if (!ordersByKey.has(key)) ordersByKey.set(key, order);
+    });
+
+    const orders = [...ordersByKey.values()];
     orders.sort((a, b) => String(b.promisedTime || '').localeCompare(String(a.promisedTime || '')));
 
     return {

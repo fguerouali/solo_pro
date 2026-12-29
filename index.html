@@ -2259,12 +2259,12 @@
     <div class="flex flex-wrap justify-between items-start gap-4 mb-4">
         <div>
             <h2 class="text-2xl font-semibold text-gray-800">Glovo — contacts clients</h2>
-            <p class="text-sm text-gray-500 max-w-2xl">POC test : numéros des commandes en cours via le portail partenaire. Le jeton reste dans ce navigateur (sessionStorage), jamais enregistré côté serveur.</p>
+            <p class="text-sm text-gray-500 max-w-2xl">Synchronisation auto des commandes Glovo en cours : polling du portail partenaire + partage des numéros dans Solo Pro (Firestore). Le jeton Bearer reste dans ce navigateur uniquement.</p>
         </div>
         <p id="glovo-sync-status" class="text-xs text-gray-400"></p>
     </div>
     <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-sm text-amber-900">
-        <strong>POC uniquement.</strong> Copie le jeton <code class="text-xs">Bearer</code> depuis Glovo Partner (DevTools → Network → une requête <code class="text-xs">deliveries</code>). Ne partage pas ce jeton. Pour la production, passe par l’intégration officielle Glovo (webhooks).
+        <strong>Auto-sync.</strong> Laisse Solo Pro ouvert sur un poste cuisine (avec le jeton enregistré et l’option auto activée) : chaque nouvelle commande détectée via <code class="text-xs">deliveries/active</code> est enregistrée ici et partagée avec les autres appareils connectés. Renouvelle le jeton si la synchro s’arrête (session Glovo expirée).
     </div>
     <div class="bg-white rounded-2xl shadow-lg p-4 sm:p-6 mb-6 space-y-4" data-readonly-allowed="true">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2291,7 +2291,7 @@
             <button type="button" id="glovo-poc-refresh" class="btn-primary text-sm"><i class="fas fa-sync-alt mr-2"></i>Actualiser</button>
             <label class="inline-flex items-center gap-2 text-sm text-gray-700">
                 <input type="checkbox" id="glovo-poc-auto" class="rounded border-gray-300" checked>
-                Actualisation auto (20 s)
+                Sync auto en arrière-plan (15 s)
             </label>
             <button type="button" id="glovo-poc-clear" class="text-sm text-red-600 hover:text-red-800">Effacer le jeton</button>
         </div>
@@ -3089,7 +3089,7 @@
         // --- COLLECTIONS REFS ---
         let ingredientsCol, productsCol, ordersCol, suppliersCol, purchaseOrdersCol, lossesCol, productReturnsCol, chargesCol;
 		let employeesCol, absencesCol, salaryAdvancesCol, salaryPaymentsCol;
-		let dailyPaymentsCol, usersCol, checklistSubmissionsCol, checklistConfigRef, inventorySubmissionsCol, dailyInventoryCol, googleReviewsRef, aiAnalysisLatestRef, marketingOpsCol, planningWeeksCol, activityLogsCol, b2bClientsCol, b2bOrdersCol, b2bOrderHistoryCol, b2bCountersRef, b2bTransportsCol;
+		let dailyPaymentsCol, usersCol, checklistSubmissionsCol, checklistConfigRef, inventorySubmissionsCol, dailyInventoryCol, googleReviewsRef, aiAnalysisLatestRef, marketingOpsCol, planningWeeksCol, activityLogsCol, b2bClientsCol, b2bOrdersCol, b2bOrderHistoryCol, b2bCountersRef, b2bTransportsCol, glovoLiveOrdersCol;
         let googleReviewsState = { rating: null, reviewCount: null, snapshots: [], recentReviews: [], url: 'https://share.google/GX15aEMbOqaVjxGMs', status: 'idle' };
         let latestAiAnalysis = null;
         let aiChatHistory = [];
@@ -3127,12 +3127,16 @@ let allDailyPayments = [];
         let glovoPollTimer = null;
         let glovoFetchInFlight = false;
         let glovoLastContacts = [];
+        let allGlovoLiveOrders = [];
+        let glovoNotifyKnownKeys = new Set();
+        const GLOVO_POLL_MS = 15000;
         const GLOVO_POC_KEYS = {
             token: 'solo_glovo_poc_token',
             vendor: 'solo_glovo_poc_vendor',
             user: 'solo_glovo_poc_user',
             ids: 'solo_glovo_poc_delivery_ids',
-            auto: 'solo_glovo_poc_auto'
+            auto: 'solo_glovo_poc_auto',
+            notify: 'solo_glovo_poc_notify_keys'
         };
         const GLOVO_POC_DEFAULT_VENDOR = 'R1ZfTUEtODg3NTY0';
         let allAppUsers = [];
@@ -3447,6 +3451,7 @@ let allDailyPayments = [];
             b2bOrderHistoryCol = collection(db, `artifacts/${appId}/public/data/b2bOrderHistory`);
             b2bCountersRef = doc(db, `artifacts/${appId}/public/data/settings/b2bCounters`);
             b2bTransportsCol = collection(db, `artifacts/${appId}/public/data/b2bTransports`);
+            glovoLiveOrdersCol = collection(db, `artifacts/${appId}/public/data/glovoLiveOrders`);
             collectionsInitialized = true;
         };
 
@@ -3486,6 +3491,8 @@ let allDailyPayments = [];
             document.getElementById('export-end-date').value = `${lastDayOfMonth.getFullYear()}-${String(lastDayOfMonth.getMonth() + 1).padStart(2, '0')}-${String(lastDayOfMonth.getDate()).padStart(2, '0')}`;
             refreshGoogleReviews();
             loadLatestAiAnalysis();
+            loadGlovoNotifyKeys();
+            startGlovoBackgroundWatch();
             finishAppStartup();
         };
 
@@ -3731,6 +3738,7 @@ let allDailyPayments = [];
             } else {
                 currentUserProfile = null;
                 selectedPermissionsUserId = null;
+                stopGlovoBackgroundWatch();
                 appLoader.startupDone = false;
                 showLoginScreen();
                 clearLoginError();
@@ -3773,6 +3781,13 @@ let allDailyPayments = [];
                 invalidateConsumptionStatsCache();
                 markDirty('orders', 'kpis', 'ingredients', 'marketing', 'inventaire');
             });
+            if (glovoLiveOrdersCol && canRead('glovo')) {
+                trackedSnapshot('glovoLiveOrders', glovoLiveOrdersCol, snapshot => {
+                    allGlovoLiveOrders = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
+                    allGlovoLiveOrders.sort((a, b) => String(b.promisedTime || b.updatedAt || '').localeCompare(String(a.promisedTime || a.updatedAt || '')));
+                    renderGlovoContacts();
+                });
+            }
             trackedSnapshot('losses', lossesCol, snapshot => {
                 allLosses = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allLosses.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -6142,6 +6157,79 @@ let allDailyPayments = [];
             }
         };
 
+        const glovoOrderKey = (order) => {
+            if (!order) return '';
+            return String(order.deliveryId || order.id || order.externalId || '').trim();
+        };
+
+        const loadGlovoNotifyKeys = () => {
+            try {
+                const raw = sessionStorage.getItem(GLOVO_POC_KEYS.notify);
+                const list = raw ? JSON.parse(raw) : [];
+                glovoNotifyKnownKeys = new Set(Array.isArray(list) ? list : []);
+            } catch (error) {
+                glovoNotifyKnownKeys = new Set();
+            }
+        };
+
+        const saveGlovoNotifyKeys = () => {
+            try {
+                sessionStorage.setItem(GLOVO_POC_KEYS.notify, JSON.stringify([...glovoNotifyKnownKeys].slice(-200)));
+            } catch (error) {
+                /* ignore */
+            }
+        };
+
+        const getGlovoDisplayOrders = () => {
+            const byKey = new Map();
+            const add = (order) => {
+                const key = glovoOrderKey(order);
+                if (!key) return;
+                const existing = byKey.get(key);
+                byKey.set(key, existing ? { ...existing, ...order } : order);
+            };
+            allGlovoLiveOrders.forEach(add);
+            glovoLastContacts.forEach(add);
+            return [...byKey.values()].sort((a, b) => String(b.promisedTime || b.updatedAt || '').localeCompare(String(a.promisedTime || a.updatedAt || '')));
+        };
+
+        const upsertGlovoOrdersToFirestore = async (orders) => {
+            if (!glovoLiveOrdersCol || !canWrite('glovo')) return;
+            const stamp = new Date().toISOString();
+            await Promise.all(orders.map(async (order) => {
+                const key = glovoOrderKey(order);
+                if (!key || !order.phone) return;
+                const docId = key.replace(/[^\w.-]/g, '_').slice(0, 200);
+                await setDoc(doc(glovoLiveOrdersCol, docId), {
+                    deliveryId: order.deliveryId || order.id || key,
+                    externalId: order.externalId || '',
+                    orderCode: order.orderCode || '',
+                    name: order.name || '',
+                    phone: order.phone || '',
+                    status: order.status || '',
+                    total: order.total ?? null,
+                    currency: order.currency || 'MAD',
+                    promisedTime: order.promisedTime || null,
+                    updatedAt: stamp,
+                    source: 'glovo-auto'
+                }, { merge: true });
+            }));
+        };
+
+        const notifyNewGlovoOrders = (orders) => {
+            if (!Array.isArray(orders) || !orders.length) return;
+            let fresh = false;
+            orders.forEach((order) => {
+                const key = glovoOrderKey(order);
+                if (!key || !order.phone || glovoNotifyKnownKeys.has(key)) return;
+                glovoNotifyKnownKeys.add(key);
+                fresh = true;
+                const label = order.orderCode ? `#${order.orderCode}` : (order.externalId || key.slice(0, 12));
+                showToast(`Nouvelle commande Glovo ${label} — ${order.name || 'Client'} · ${order.phone}`);
+            });
+            if (fresh) saveGlovoNotifyKeys();
+        };
+
         const loadGlovoPocFromStorage = () => {
             const tokenEl = document.getElementById('glovo-poc-token');
             const vendorEl = document.getElementById('glovo-poc-vendor-id');
@@ -6191,6 +6279,7 @@ let allDailyPayments = [];
             loadGlovoPocFromStorage();
             glovoLastContacts = [];
             renderGlovoContacts();
+            stopGlovoBackgroundWatch();
             showToast('Jeton Glovo effacé de ce navigateur.');
         };
 
@@ -6222,12 +6311,13 @@ let allDailyPayments = [];
             const body = document.getElementById('glovo-contacts-body');
             const hint = document.getElementById('glovo-contacts-hint');
             if (!body) return;
-            if (!glovoLastContacts.length) {
+            const rows = getGlovoDisplayOrders();
+            if (!rows.length) {
                 body.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-gray-500">Aucun contact récupéré pour le moment.</td></tr>';
                 if (hint && !hint.textContent) hint.textContent = '';
                 return;
             }
-            body.innerHTML = glovoLastContacts.map((order) => {
+            body.innerHTML = rows.map((order) => {
                 const phone = order.phone || '';
                 const phoneDigits = phone.replace(/[^\d+]/g, '');
                 const phoneCell = phone
@@ -6276,18 +6366,24 @@ let allDailyPayments = [];
                     throw new Error(payload.message || `Erreur ${response.status}`);
                 }
                 glovoLastContacts = Array.isArray(payload.data?.orders) ? payload.data.orders : [];
+                notifyNewGlovoOrders(glovoLastContacts);
+                upsertGlovoOrdersToFirestore(glovoLastContacts).catch((err) => console.error(err));
                 renderGlovoContacts();
                 const now = new Date();
                 if (statusEl) statusEl.textContent = `Dernière mise à jour : ${now.toLocaleTimeString('fr-FR')}`;
                 if (hintEl) {
                     const parts = [];
+                    const meta = payload.data?.listMeta || {};
+                    if (meta.autoActive) parts.push(`Auto : commande(s) via ${meta.listPath || 'deliveries/active'}`);
+                    else if (meta.autoActiveEmpty) parts.push('Auto : aucune commande active sur Glovo pour le moment');
                     if (payload.data?.resolvedIndexSize) parts.push(`${payload.data.resolvedIndexSize} correspondance(s) external → delivery`);
-                    if (payload.data?.listMeta?.listPath) parts.push(`Liste : ${payload.data.listMeta.listPath}`);
+                    if (meta.listPath && !meta.autoActive) parts.push(`Liste : ${meta.listPath}`);
                     if (payload.data?.errors?.length) parts.push(`${payload.data.errors.length} livraison(s) en erreur`);
-                    if (!extractedIds.length && payload.data?.listMeta?.listErrors?.length) {
-                        parts.push('Liste auto indisponible — colle les URLs deliveries/oma_… dans le champ secours.');
+                    if (!extractedIds.length && !meta.autoActive && meta.listErrors?.length) {
+                        parts.push('En secours : colle external id ou oma_…');
                     }
-                    if (extractedIds.length) parts.push(`${extractedIds.length} livraison(s) en secours`);
+                    if (extractedIds.length) parts.push(`${extractedIds.length} référence(s) manuelle(s)`);
+                    if (allGlovoLiveOrders.length) parts.push(`${allGlovoLiveOrders.length} enregistrée(s) partagée(s)`);
                     hintEl.textContent = parts.join(' · ');
                 }
             } catch (error) {
@@ -6300,41 +6396,54 @@ let allDailyPayments = [];
             }
         };
 
-        const stopGlovoPolling = () => {
+        const stopGlovoBackgroundWatch = () => {
             if (glovoPollTimer) {
                 clearInterval(glovoPollTimer);
                 glovoPollTimer = null;
             }
         };
 
-        const startGlovoPolling = () => {
-            stopGlovoPolling();
-            const autoOn = document.getElementById('glovo-poc-auto')?.checked
-                ?? sessionStorage.getItem(GLOVO_POC_KEYS.auto) !== '0';
-            if (!autoOn) return;
+        const glovoAutoSyncEnabled = () => (
+            document.getElementById('glovo-poc-auto')?.checked
+            ?? sessionStorage.getItem(GLOVO_POC_KEYS.auto) !== '0'
+        );
+
+        const glovoHasStoredToken = () => {
+            try {
+                return Boolean(
+                    document.getElementById('glovo-poc-token')?.value?.trim()
+                    || sessionStorage.getItem(GLOVO_POC_KEYS.token)
+                );
+            } catch (error) {
+                return false;
+            }
+        };
+
+        const startGlovoBackgroundWatch = () => {
+            stopGlovoBackgroundWatch();
+            if (!canRead('glovo') || !glovoAutoSyncEnabled() || !glovoHasStoredToken()) return;
             glovoPollTimer = setInterval(() => {
-                if (activeModuleId() !== 'glovo') return;
                 refreshGlovoContacts({ silent: true });
-            }, 20000);
+            }, GLOVO_POLL_MS);
+            refreshGlovoContacts({ silent: true });
         };
 
         const initGlovoModule = () => {
             loadGlovoPocFromStorage();
             renderGlovoContacts();
             refreshGlovoContacts({ silent: true });
-            startGlovoPolling();
         };
 
         document.getElementById('glovo-poc-save')?.addEventListener('click', () => {
             saveGlovoPocToStorage();
             refreshGlovoContacts();
-            startGlovoPolling();
+            startGlovoBackgroundWatch();
         });
         document.getElementById('glovo-poc-refresh')?.addEventListener('click', () => refreshGlovoContacts());
         document.getElementById('glovo-poc-clear')?.addEventListener('click', () => clearGlovoPocStorage());
         document.getElementById('glovo-poc-auto')?.addEventListener('change', () => {
             saveGlovoPocToStorage();
-            startGlovoPolling();
+            startGlovoBackgroundWatch();
         });
 
         // --- NAVIGATION ---
@@ -6358,7 +6467,6 @@ let allDailyPayments = [];
                 if (moduleId === 'marketing') renderMarketing();
                 if (moduleId === 'planning') renderPlanning();
                 if (moduleId === 'glovo') initGlovoModule();
-                else stopGlovoPolling();
                 if (moduleId === 'b2b') renderB2bModule();
                 if (moduleId === 'logs') {
                     listenToActivityLogs();
