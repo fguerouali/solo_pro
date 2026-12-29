@@ -3118,15 +3118,15 @@ let allDailyPayments = [];
 
         /** Contexte métier fixe Solo (horaires + lancement produits) pour l'analyse IA. */
         const SOLO_BUSINESS_CONTEXT = {
-            openingHoursLabel: 'Printemps / Été',
+            openingHoursLabel: 'Service continu',
             closedDays: ['lundi'],
             openingHours: {
-                mardi: [{ open: '12:30', close: '16:30' }, { open: '19:30', close: '23:30' }],
-                mercredi: [{ open: '12:30', close: '16:30' }, { open: '19:30', close: '23:30' }],
-                jeudi: [{ open: '12:30', close: '16:30' }, { open: '19:30', close: '23:30' }],
-                vendredi: [{ open: '12:30', close: '16:30' }, { open: '19:30', close: '23:30' }],
-                samedi: [{ open: '13:30', close: '23:30' }],
-                dimanche: [{ open: '13:30', close: '22:30' }]
+                mardi: [{ open: '12:00', close: '23:00' }],
+                mercredi: [{ open: '12:00', close: '23:00' }],
+                jeudi: [{ open: '12:00', close: '23:00' }],
+                vendredi: [{ open: '12:00', close: '23:30' }],
+                samedi: [{ open: '13:00', close: '00:00' }],
+                dimanche: [{ open: '13:00', close: '23:00' }]
             },
             panuozzoMarketingLaunch: {
                 date: '2026-06-01',
@@ -4339,9 +4339,14 @@ let allDailyPayments = [];
 
         const planningWindow = (iso) => {
 
-            const weekend = [0, 6].includes(planningParseIso(iso).getDay());
+            const day = planningParseIso(iso).getDay();
 
-            return { start: weekend ? 10.5 : 10, service: weekend ? 13 : 12, end: 24, weekend };
+            const weekend = [0, 6].includes(day);
+
+            // Fermeture selon les horaires d'ouverture : 23h mar–jeu et dim, 23h30 ven, 00h sam.
+            const close = day === 6 ? 24 : (day === 5 ? 23.5 : 23);
+
+            return { start: 9, service: weekend ? 13 : 12, close, end: 24, weekend };
 
         };
 
@@ -4387,11 +4392,7 @@ let allDailyPayments = [];
 
         };
 
-        const planningCaption = (bounds) => bounds.weekend
-
-            ? 'Préparation 10h30–00h · Service continu 13h–00h'
-
-            : 'Préparation 10h–00h · Service continu 12h–00h';
+        const planningCaption = (bounds) => `Ouverture ${planningHourLabel(bounds.service)} – ${planningHourLabel(bounds.close)}`;
 
         const planningHourFromEvent = (event, track) => {
 
@@ -4431,7 +4432,7 @@ let allDailyPayments = [];
 
             const lines = ticks.map((hour) => `<span class="planning-line" style="left:${((hour - bounds.start) / span) * 100}%"></span>`).join('');
 
-            const band = `<div class="planning-band" style="left:${((bounds.service - bounds.start) / span) * 100}%;width:${((bounds.end - bounds.service) / span) * 100}%"></div>`;
+            const band = `<div class="planning-band" style="left:${((bounds.service - bounds.start) / span) * 100}%;width:${((bounds.close - bounds.service) / span) * 100}%"></div>`;
 
             const body = people.map((employee) => {
 
