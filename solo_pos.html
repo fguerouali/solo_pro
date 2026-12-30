@@ -70,6 +70,7 @@
                         <button class="category-btn btn btn-secondary" data-category="Pizza">Pizzas</button>
                         <button class="category-btn btn btn-secondary" data-category="Dessert">Desserts</button>
                         <button class="category-btn btn btn-secondary" data-category="Boisson">Boissons</button>
+                        <button class="category-btn btn btn-secondary" data-category="Epicerie">Epicerie</button>
                     </div>
                     <div id="menu-items" class="flex-grow overflow-y-auto space-y-2 pr-2">
                         <!-- Les produits seront chargés ici -->
@@ -263,7 +264,8 @@
                 return acc;
             }, {});
 
-            ['Entrée', 'Pizza', 'Dessert', 'Boisson', 'Autre'].forEach(type => {
+            const typeLabels = { 'Entrée': 'Entrées', Pizza: 'Pizzas', Dessert: 'Desserts', Boisson: 'Boissons', Epicerie: 'Epicerie', Autre: 'Autres' };
+            ['Entrée', 'Pizza', 'Dessert', 'Boisson', 'Epicerie', 'Autre'].forEach(type => {
                 if (productsByType[type] && productsByType[type].length > 0) {
                     let itemsHtml = productsByType[type].map(p => `
                         <div data-id="${p.id}" class="add-item-btn flex justify-between items-center p-3 bg-white rounded-lg shadow-sm cursor-pointer hover:bg-gray-100">
@@ -276,7 +278,7 @@
                     `).join('');
                     
                     menuContainer.innerHTML += `
-                        <h4 class="text-lg font-bold mt-4 border-b pb-1">${type}s</h4>
+                        <h4 class="text-lg font-bold mt-4 border-b pb-1">${typeLabels[type] || type}</h4>
                         <div class="space-y-2">${itemsHtml}</div>
                     `;
                 }
@@ -371,7 +373,7 @@
             table.note = document.getElementById('kitchen-note').value;
 
             const pizzaItems = table.order.filter(p => p.type === 'Pizza');
-            const otherItems = table.order.filter(p => p.type !== 'Pizza' && p.type !== 'Boisson');
+            const otherItems = table.order.filter(p => p.type !== 'Pizza' && p.type !== 'Boisson' && p.type !== 'Epicerie');
 
             if (pizzaItems.length > 0) {
                 await sendToPrinter('pizza', { tableId: table.id, items: pizzaItems, note: table.note });
@@ -538,8 +540,10 @@
                          tempDeductions.set(recipeItem.id, current + recipeItem.quantity * orderItem.quantity);
                      }
                  } else if (product.linkedIngredientId) {
+                     const linkedQty = Number(product.linkedIngredientQuantity);
+                     const perProduct = Number.isFinite(linkedQty) && linkedQty > 0 ? linkedQty : 1;
                      const current = tempDeductions.get(product.linkedIngredientId) || 0;
-                     tempDeductions.set(product.linkedIngredientId, current + orderItem.quantity);
+                     tempDeductions.set(product.linkedIngredientId, current + perProduct * orderItem.quantity);
                  }
             }
             for (const [ingId, qty] of tempDeductions.entries()) {

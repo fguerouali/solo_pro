@@ -1254,7 +1254,7 @@
                                 <option value="Pizza">Pizza</option>
                                 <option value="Panuozzo">Panuozzo</option>
                                 <option value="Dessert">Dessert</option>
-                                <option value="Boisson">Boisson</option><option value="Surgelé">Surgelé</option><option value="B2B">B2B (TVA 20 %)</option>
+                                <option value="Boisson">Boisson</option><option value="Epicerie">Epicerie</option><option value="Surgelé">Surgelé</option><option value="B2B">B2B (TVA 20 %)</option>
                                 <option value="Autre">Autre</option>
                             </select>
                         </div>
@@ -2626,7 +2626,7 @@
                         <option value="Pizza">Pizza</option>
                         <option value="Panuozzo">Panuozzo</option>
                         <option value="Dessert">Dessert</option>
-                        <option value="Boisson">Boisson</option><option value="Surgelé">Surgelé</option><option value="B2B">B2B (TVA 20 %)</option>
+                        <option value="Boisson">Boisson</option><option value="Epicerie">Epicerie</option><option value="Surgelé">Surgelé</option><option value="B2B">B2B (TVA 20 %)</option>
                         <option value="Autre">Autre</option>
                     </select>
                 </div>
@@ -11125,7 +11125,7 @@ const operatingCharges = fin.lines.operating;
             return metric === 'food' ? split.materialsPct : split.marginPct;
         };
 
-        const renderProducts = () => { const container = document.getElementById('products-list'); const placeholder = document.getElementById('products-placeholder'); const typeFilter = document.getElementById('product-type-filter')?.value || ''; const sortValue = document.getElementById('product-sort')?.value || ''; container.innerHTML = ''; let filteredProducts = typeFilter ? allProducts.filter(p => p.type === typeFilter) : allProducts.slice(); if (sortValue) { const [metric, direction] = sortValue.split('-'); const sign = direction === 'desc' ? -1 : 1; filteredProducts.sort((a, b) => { const diff = productSortValue(a, metric) - productSortValue(b, metric); return diff !== 0 ? diff * sign : String(a.name || '').localeCompare(String(b.name || ''), 'fr'); }); } if(filteredProducts.length === 0) { const pEl = placeholder?.querySelector('p'); if(pEl) pEl.textContent = typeFilter ? 'Aucun produit pour ce type.' : 'Aucun produit créé. Créez votre premier produit !'; container.appendChild(placeholder); } else { filteredProducts.forEach(product => { const card = document.createElement('div'); card.className = 'bg-white rounded-2xl shadow-lg overflow-hidden flex flex-col justify-between'; const typeIcon = { Entrée: '<i class="fas fa-concierge-bell"></i>', Pizza: '<i class="fas fa-pizza-slice"></i>', Panuozzo: '<i class="fas fa-bread-slice"></i>', Dessert: '<i class="fas fa-ice-cream"></i>', Surgelé: '<i class="fas fa-snowflake"></i>', Boisson: '<i class="fas fa-wine-bottle"></i>', Autre: '<i class="fas fa-box"></i>' }; 
+        const renderProducts = () => { const container = document.getElementById('products-list'); const placeholder = document.getElementById('products-placeholder'); const typeFilter = document.getElementById('product-type-filter')?.value || ''; const sortValue = document.getElementById('product-sort')?.value || ''; container.innerHTML = ''; let filteredProducts = typeFilter ? allProducts.filter(p => p.type === typeFilter) : allProducts.slice(); if (sortValue) { const [metric, direction] = sortValue.split('-'); const sign = direction === 'desc' ? -1 : 1; filteredProducts.sort((a, b) => { const diff = productSortValue(a, metric) - productSortValue(b, metric); return diff !== 0 ? diff * sign : String(a.name || '').localeCompare(String(b.name || ''), 'fr'); }); } if(filteredProducts.length === 0) { const pEl = placeholder?.querySelector('p'); if(pEl) pEl.textContent = typeFilter ? 'Aucun produit pour ce type.' : 'Aucun produit créé. Créez votre premier produit !'; container.appendChild(placeholder); } else { filteredProducts.forEach(product => { const card = document.createElement('div'); card.className = 'bg-white rounded-2xl shadow-lg overflow-hidden flex flex-col justify-between'; const typeIcon = { Entrée: '<i class="fas fa-concierge-bell"></i>', Pizza: '<i class="fas fa-pizza-slice"></i>', Panuozzo: '<i class="fas fa-bread-slice"></i>', Dessert: '<i class="fas fa-ice-cream"></i>', Surgelé: '<i class="fas fa-snowflake"></i>', Boisson: '<i class="fas fa-wine-bottle"></i>', Epicerie: '<i class="fas fa-basket-shopping"></i>', Autre: '<i class="fas fa-box"></i>' }; 
         
         let contentHtml = '';
         if (product.recipe && product.recipe.length > 0) {
@@ -17039,8 +17039,8 @@ document.getElementById('api-import-form').addEventListener('submit', async (e) 
             ingredients: `<p>4 colonnes: <strong>nom,quantite,unite,cout</strong></p><pre>nom,quantite,unite,cout\nTomates,10,kg,2.5\n</pre>`, 
             products: `<p>4 colonnes: <strong>nom,prix,type,details</strong></p>
                         <p>Pizza/Entrée/Dessert details: "NomIngrédient1:qty1:unit1;NomIngrédient2:qty2:unit2"</p>
-                        <p>Boisson/Autre details: "NomArticleStock:qtyConsommée"</p>
-                        <pre>Margherita,8.5,Pizza,"Pâte:1:p;Sauce:0.1:kg"\nCoca,2,Boisson,"Canette Coca:1"</pre>`, 
+                        <p>Boisson/Epicerie/Autre details: "NomArticleStock:qtyConsommée"</p>
+                        <pre>Margherita,8.5,Pizza,"Pâte:1:p;Sauce:0.1:kg"\nCoca,2,Boisson,"Canette Coca:1"\nHuile,45,Epicerie,"Huile olive:1"</pre>`, 
             orders: `<p>3 colonnes: <strong>date,produits,quantites</strong></p><p>Format date: JJ/MM/AAAA</p><pre>21/10/2025,"Margherita;Coca","2;1"</pre>` 
         }; 
 
