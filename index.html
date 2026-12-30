@@ -2300,6 +2300,7 @@
         <div class="flex flex-wrap items-center gap-3">
             <button type="button" id="glovo-poc-save" class="btn-secondary text-sm">Enregistrer localement</button>
             <button type="button" id="glovo-poc-refresh" class="btn-primary text-sm"><i class="fas fa-sync-alt mr-2"></i>Actualiser</button>
+            <button type="button" id="glovo-phones-export" class="btn-secondary text-sm" data-readonly-allowed="true"><i class="fas fa-download mr-2"></i>Télécharger les téléphones</button>
             <label class="inline-flex items-center gap-2 text-sm text-gray-700">
                 <input type="checkbox" id="glovo-poc-auto" class="rounded border-gray-300" checked>
                 Sync auto en arrière-plan (15 s)
@@ -6355,6 +6356,67 @@ let allDailyPayments = [];
             return [...byKey.values()].sort((a, b) => String(b.promisedTime || b.updatedAt || '').localeCompare(String(a.promisedTime || a.updatedAt || '')));
         };
 
+        const normalizeGlovoPhoneKey = (phone) => String(phone || '').replace(/[^\d+]/g, '');
+
+        const buildGlovoPhoneExportRows = () => {
+            const byPhone = new Map();
+            getGlovoDisplayOrders().forEach((order) => {
+                const phone = normalizeGlovoPhoneKey(order.phone);
+                if (!phone) return;
+                const current = byPhone.get(phone) || {
+                    name: '',
+                    phone,
+                    count: 0,
+                    total: 0,
+                    lastSeen: ''
+                };
+                current.count += 1;
+                const amount = Number(order.total);
+                if (Number.isFinite(amount)) current.total += amount;
+                const seen = String(order.promisedTime || order.updatedAt || '');
+                if (!current.name && order.name) current.name = String(order.name).trim();
+                if (seen >= current.lastSeen) {
+                    current.lastSeen = seen;
+                    if (order.name) current.name = String(order.name).trim();
+                }
+                byPhone.set(phone, current);
+            });
+            return [...byPhone.values()].sort((a, b) => b.count - a.count || b.total - a.total || a.name.localeCompare(b.name, 'fr'));
+        };
+
+        const csvEscapeGlovo = (value) => {
+            const text = String(value ?? '');
+            if (/[;"\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+            return text;
+        };
+
+        const exportGlovoPhonesCsv = () => {
+            const rows = buildGlovoPhoneExportRows();
+            if (!rows.length) {
+                showToast('Aucun téléphone Glovo à exporter pour le moment.');
+                return;
+            }
+            const lines = ['Nom prenom;Telephone;Nombre recurrence;Somme totale'];
+            rows.forEach((row) => {
+                lines.push([
+                    csvEscapeGlovo(row.name || ''),
+                    csvEscapeGlovo(row.phone),
+                    String(row.count),
+                    row.total.toFixed(2).replace('.', ',')
+                ].join(';'));
+            });
+            const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `glovo_telephones_${getTodayDateString()}.csv`;
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(link.href);
+            showToast(`${rows.length} numéro(s) exporté(s).`);
+        };
+
         const upsertGlovoOrdersToFirestore = async (orders) => {
             if (!glovoLiveOrdersCol || !canWrite('glovo')) return;
             const stamp = new Date().toISOString();
@@ -6623,6 +6685,7 @@ let allDailyPayments = [];
             startGlovoBackgroundWatch();
         });
         document.getElementById('glovo-poc-refresh')?.addEventListener('click', () => refreshGlovoContacts());
+        document.getElementById('glovo-phones-export')?.addEventListener('click', () => exportGlovoPhonesCsv());
         document.getElementById('glovo-poc-clear')?.addEventListener('click', () => clearGlovoPocStorage());
         document.getElementById('glovo-poc-auto')?.addEventListener('change', () => {
             saveGlovoPocToStorage();
