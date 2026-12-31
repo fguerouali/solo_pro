@@ -1150,6 +1150,28 @@
             <p class="text-center text-gray-500 py-4">Aucune donnée disponible</p>
         </div>
     </div>
+
+    <!-- Top 10 Entrées -->
+    <div class="bg-white p-6 rounded-2xl shadow-lg">
+        <h3 class="text-xl font-semibold text-gray-800 mb-4 flex items-center">
+            <i class="fas fa-utensils text-emerald-600 mr-2"></i>
+            Top 10 Entrées
+        </h3>
+        <div id="top-entrees-list" class="space-y-3">
+            <p class="text-center text-gray-500 py-4">Aucune donnée disponible</p>
+        </div>
+    </div>
+
+    <!-- Top 10 Epicerie -->
+    <div class="bg-white p-6 rounded-2xl shadow-lg">
+        <h3 class="text-xl font-semibold text-gray-800 mb-4 flex items-center">
+            <i class="fas fa-basket-shopping text-lime-600 mr-2"></i>
+            Top 10 Epicerie
+        </h3>
+        <div id="top-epicerie-list" class="space-y-3">
+            <p class="text-center text-gray-500 py-4">Aucune donnée disponible</p>
+        </div>
+    </div>
 </div>
 
                 <!-- Analyse IA -->
@@ -7687,7 +7709,7 @@ let allDailyPayments = [];
             let totalCogs = 0;
             let totalPizzasSold = 0;
             let totalPanuozzoSold = 0;
-            const topBuckets = { Pizza: {}, Boisson: {}, Panuozzo: {}, Dessert: {}, 'Surgelé': {} };
+            const topBuckets = { Pizza: {}, Boisson: {}, Panuozzo: {}, Dessert: {}, 'Surgelé': {}, 'Entrée': {}, Epicerie: {} };
             const casablancaHour = (value) => {
                 const date = toDate(value);
                 if (!date) return null;
@@ -7871,12 +7893,16 @@ const operatingCharges = fin.lines.operating;
             const topPanuozzo = getTopFromBucket(topBuckets.Panuozzo, 10);
             const topDesserts = getTopFromBucket(topBuckets.Dessert, 10);
             const topFrozen = getTopFromBucket(topBuckets['Surgelé'], 10);
+            const topEntrees = getTopFromBucket(topBuckets['Entrée'], 10);
+            const topEpicerie = getTopFromBucket(topBuckets.Epicerie, 10);
 
             renderTopProducts(topFrozen, 'top-frozen-list', 'Aucun surgelé vendu dans cette période');
             renderTopProducts(topPizzas, 'top-pizzas-list', 'Aucune pizza vendue dans cette période');
             renderTopProducts(topDrinks, 'top-drinks-list', 'Aucune boisson vendue dans cette période');
             renderTopProducts(topPanuozzo, 'top-panuozzo-list', 'Aucun panuozzo vendu dans cette période');
             renderTopProducts(topDesserts, 'top-desserts-list', 'Aucun dessert vendu dans cette période');
+            renderTopProducts(topEntrees, 'top-entrees-list', 'Aucune entrée vendue dans cette période');
+            renderTopProducts(topEpicerie, 'top-epicerie-list', 'Aucun produit d’épicerie vendu dans cette période');
 
             renderOperatingChargesBreakdown(filteredCharges.filter(charge => !isNonOperatingCharge(charge)), fin.salesHt, filterLabel);
             renderPredictedPizzas();
