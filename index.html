@@ -2264,7 +2264,8 @@
         <p id="glovo-sync-status" class="text-xs text-gray-400"></p>
     </div>
     <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-6 text-sm text-emerald-900 space-y-3">
-        <p><strong>1. Pont Glovo Partner (une fois par poste)</strong> — Installe <a href="https://www.tampermonkey.net/" class="underline" target="_blank" rel="noopener">Tampermonkey</a>, copie le script, laisse <code class="text-xs">portal.glovoapp.com/live-orders</code> ouvert. Le script détecte les nouvelles commandes et charge les fiches tout seul, sans clic.</p>
+        <p><strong>1. Jeton Glovo (une fois par poste)</strong> — Dans Chrome, ouvre <code class="text-xs">chrome://extensions</code>, active le mode développeur, puis charge le dossier <code class="text-xs">chrome-extension/glovo-bearer</code>. Laisse <code class="text-xs">portal.glovoapp.com</code> ouvert : l’extension récupère le Bearer toute seule et le place dans Solo Pro. Le pont Tampermonkey ci-dessous reste utile pour charger les fiches de commande.</p>
+        <p><strong>Pont Glovo Partner</strong> — Installe <a href="https://www.tampermonkey.net/" class="underline" target="_blank" rel="noopener">Tampermonkey</a>, copie le script, laisse <code class="text-xs">portal.glovoapp.com/live-orders</code> ouvert. Le script détecte les nouvelles commandes et charge les fiches tout seul, sans clic.</p>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
             <div>
                 <label for="glovo-bridge-key" class="block text-sm font-medium text-emerald-900 mb-1">Clé pont (générée ici)</label>
@@ -2273,7 +2274,7 @@
             <button type="button" id="glovo-bridge-copy" class="btn-secondary text-sm">Copier le script Tampermonkey</button>
         </div>
         <textarea id="glovo-bridge-script" readonly rows="6" class="input-style w-full font-mono text-[11px] bg-white text-gray-700" placeholder="Enregistre la configuration Glovo pour générer le script…"></textarea>
-        <p class="text-xs text-emerald-800">2. Laisse aussi Solo Pro ouvert (sync 15 s). Empêche la mise en veille Windows. Le Bearer expire après quelques heures : il faudra le renouveler.</p>
+        <p class="text-xs text-emerald-800">2. Laisse aussi Solo Pro ouvert (sync 15 s). Empêche la mise en veille Windows. Si l’extension est installée, le Bearer est renouvelé tout seul tant que le portail Glovo reste ouvert.</p>
     </div>
     <div class="bg-white rounded-2xl shadow-lg p-4 sm:p-6 mb-6 space-y-4" data-readonly-allowed="true">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
