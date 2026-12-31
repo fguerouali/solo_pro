@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "Solo Pro — Jeton Glovo",
-    "version": "1.0.0",
-    "description": "Récupère automatiquement le jeton Bearer de la session Glovo Partner ouverte dans Chrome, puis le transmet à Solo Pro.",
+    "version": "1.0.1",
+    "description": "Récupère automatiquement le jeton Bearer de la session Glovo Partner, le colle dans Solo Pro et l’enregistre dans ce navigateur.",
     "permissions": ["storage", "webRequest"],
     "host_permissions": [
         "https://portal.glovoapp.com/*",

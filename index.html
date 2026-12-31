@@ -2264,7 +2264,7 @@
         <p id="glovo-sync-status" class="text-xs text-gray-400"></p>
     </div>
     <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-6 text-sm text-emerald-900 space-y-3">
-        <p><strong>1. Jeton Glovo (une fois par poste)</strong> — Dans Chrome, ouvre <code class="text-xs">chrome://extensions</code>, active le mode développeur, puis charge le dossier <code class="text-xs">chrome-extension/glovo-bearer</code>. Laisse <code class="text-xs">portal.glovoapp.com</code> ouvert : l’extension récupère le Bearer toute seule et le place dans Solo Pro. Le pont Tampermonkey ci-dessous reste utile pour charger les fiches de commande.</p>
+        <p><strong>1. Jeton Glovo (une fois par poste)</strong> — Dans Chrome, ouvre <code class="text-xs">chrome://extensions</code>, active le mode développeur, puis charge le dossier <code class="text-xs">chrome-extension/glovo-bearer</code>. Laisse <code class="text-xs">portal.glovoapp.com</code> ouvert : l’extension récupère le Bearer, le colle dans le champ dédié et l’enregistre dans ce navigateur. Le pont Tampermonkey ci-dessous reste utile pour charger les fiches de commande.</p>
         <p><strong>Pont Glovo Partner</strong> — Installe <a href="https://www.tampermonkey.net/" class="underline" target="_blank" rel="noopener">Tampermonkey</a>, copie le script, laisse <code class="text-xs">portal.glovoapp.com/live-orders</code> ouvert. Le script détecte les nouvelles commandes et charge les fiches tout seul, sans clic.</p>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
             <div>

@@ -9,7 +9,7 @@ Cette extension lit le jeton Bearer de **ta** session Glovo Partner, uniquement 
 3. Clique sur **Charger l’extension non empaquetée**.
 4. Choisis le dossier `chrome-extension/glovo-bearer`.
 5. Ouvre `https://portal.glovoapp.com` et connecte-toi.
-6. Ouvre Solo Pro dans le même Chrome. L’onglet Glovo reçoit le jeton tout seul.
+6. Ouvre Solo Pro dans le même Chrome. L’extension colle le jeton dans le champ Bearer et l’enregistre dans ce navigateur, comme le bouton « Enregistrer localement ».
 
 Le jeton expire après quelques heures. Tant que le portail reste ouvert et renouvelle sa session, l’extension remplace le jeton automatiquement.
 
