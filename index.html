@@ -13235,37 +13235,61 @@ const B2B_TRANSACTION_WAIT_MS = 8000;
 
 // Firestore ne termine addDoc/setDoc/commit qu'après la confirmation du serveur.
 // L'écriture est déjà dans le cache local, donc l'écran ne doit pas rester bloqué si le serveur tarde.
-const waitForB2bWrite = async (writePromise, lateFailureMessage) => {
-    let timer = null;
-    try {
-        const outcome = await Promise.race([
-            writePromise.then(() => 'acked'),
-            new Promise((resolve) => {
-                timer = setTimeout(() => resolve('pending'), B2B_WRITE_WAIT_MS);
-            })
-        ]);
-        if (outcome === 'pending') {
-            writePromise.catch((error) => {
+const waitForB2bWrite = (writePromise, lateFailureMessage) => new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve('pending');
+        writePromise.then(
+            () => {},
+            (error) => {
                 console.error(error);
                 showToast(lateFailureMessage);
-            });
-        }
-        return outcome;
-    } finally {
-        if (timer) clearTimeout(timer);
-    }
-};
-
-const waitForB2bTransaction = (transactionPromise) => Promise.race([
-    transactionPromise,
-    new Promise((_, reject) => {
-        setTimeout(() => {
-            const error = new Error('Le serveur met trop de temps à répondre. Réessayez.');
-            error.b2bMessage = error.message;
+            }
+        );
+    }, B2B_WRITE_WAIT_MS);
+    writePromise.then(
+        () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve('acked');
+        },
+        (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
             reject(error);
-        }, B2B_TRANSACTION_WAIT_MS);
-    })
-]);
+        }
+    );
+});
+
+const waitForB2bTransaction = (transactionPromise) => new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const error = new Error('Le serveur met trop de temps à répondre. Réessayez.');
+        error.b2bMessage = error.message;
+        reject(error);
+        transactionPromise.catch((lateError) => console.error(lateError));
+    }, B2B_TRANSACTION_WAIT_MS);
+    transactionPromise.then(
+        (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+        },
+        (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(error);
+        }
+    );
+});
 
 const nextB2bDocumentNumber = async (kind) => {
     // kind = 'order' | 'bl' | 'invoice'
