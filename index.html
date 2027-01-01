@@ -2023,7 +2023,7 @@
 
 <!-- Modal retour B2B -->
 <div id="b2b-return-modal" class="modal fixed z-20 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg">
+    <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-2xl">
         <h3 class="text-xl font-semibold mb-2 text-gray-800">Déclarer un retour B2B</h3>
         <p class="text-sm text-gray-500 mb-4">Le stock ne change pas. Le montant est retiré du CA et apparaît en réduction sur la facture du grand livre.</p>
         <form id="b2b-return-form" class="space-y-3">
@@ -2037,19 +2037,13 @@
                     <input type="date" id="b2b-return-date" required class="mt-1 w-full input-style">
                 </div>
             </div>
-            <div class="grid grid-cols-3 gap-3">
-                <div class="col-span-2">
-                    <label for="b2b-return-product" class="block text-sm font-medium text-gray-700">Produit</label>
-                    <select id="b2b-return-product" required class="mt-1 w-full input-style"></select>
+            <div class="border rounded-lg p-3 bg-gray-50 space-y-2">
+                <div id="b2b-return-lines" class="space-y-2"></div>
+                <button type="button" id="b2b-return-add-line" class="btn-secondary w-full sm:w-auto">Ajouter un produit</button>
+                <div class="flex justify-between font-semibold text-gray-800 border-t pt-2">
+                    <span>Total TTC</span>
+                    <span id="b2b-return-total">0,00 Mad</span>
                 </div>
-                <div>
-                    <label for="b2b-return-qty" class="block text-sm font-medium text-gray-700">Quantité</label>
-                    <input type="number" id="b2b-return-qty" min="0.01" step="any" value="1" required class="mt-1 w-full input-style">
-                </div>
-            </div>
-            <div>
-                <label for="b2b-return-amount" class="block text-sm font-medium text-gray-700">Montant TTC (Mad)</label>
-                <input type="number" id="b2b-return-amount" min="0" step="0.01" required class="mt-1 w-full input-style">
             </div>
             <div>
                 <label for="b2b-return-reason" class="block text-sm font-medium text-gray-700">Motif <span class="text-gray-400 font-normal">(facultatif)</span></label>
@@ -14216,22 +14210,82 @@ const b2bNoonDate = (value) => {
     const date = new Date(`${value}T12:00:00`);
     return isNaN(date.getTime()) ? null : date;
 };
-const refreshB2bReturnProducts = () => {
-    const client = getB2bClient(document.getElementById('b2b-return-client')?.value);
-    const select = document.getElementById('b2b-return-product');
-    if (!select) return;
+const b2bReturnProductOptionsHtml = (client, selectedId = '') => {
     const products = b2bProductsForClient(client);
-    select.innerHTML = products.length
-        ? products.map((p) => `<option value="${p.id}">${escapeB2bHtml(p.name)} — ${Number(p.price || 0).toFixed(2)} Mad TTC</option>`).join('')
-        : '<option value="">Aucun produit pour ce client</option>';
-    refreshB2bReturnAmount();
+    if (!products.length) return '<option value="">Aucun produit pour ce client</option>';
+    const selected = products.some((p) => p.id === selectedId) ? selectedId : products[0].id;
+    return products.map((p) => `<option value="${p.id}"${p.id === selected ? ' selected' : ''}>${escapeB2bHtml(p.name)} — ${Number(p.price || 0).toFixed(2)} Mad TTC</option>`).join('');
 };
-const refreshB2bReturnAmount = () => {
-    const product = allProducts.find((p) => p.id === document.getElementById('b2b-return-product')?.value);
-    const qty = parseFloat(document.getElementById('b2b-return-qty')?.value);
-    const amountEl = document.getElementById('b2b-return-amount');
-    if (!amountEl || !product || !(qty > 0)) return;
-    amountEl.value = ((Number(product.price) || 0) * qty).toFixed(2);
+const b2bReturnLineAmount = (productId, quantity) => {
+    const product = allProducts.find((p) => p.id === productId);
+    const qty = Number(quantity);
+    if (!product || !(qty > 0)) return '';
+    return ((Number(product.price) || 0) * qty).toFixed(2);
+};
+const b2bReturnLineHtml = (client, line = {}) => {
+    const products = b2bProductsForClient(client);
+    const productId = products.some((p) => p.id === line.productId) ? line.productId : (products[0]?.id || '');
+    const quantity = Number(line.quantity) > 0 ? line.quantity : 1;
+    const amount = line.amountManual && Number.isFinite(Number(line.amountTtc))
+        ? Number(line.amountTtc).toFixed(2)
+        : b2bReturnLineAmount(productId, quantity);
+    return `<div class="b2b-return-line grid grid-cols-1 sm:grid-cols-12 gap-2 items-end" data-amount-manual="${line.amountManual ? '1' : '0'}">
+        <div class="sm:col-span-5">
+            <label class="block text-xs font-medium text-gray-600">Produit</label>
+            <select class="b2b-return-line-product mt-1 w-full input-style" required>${b2bReturnProductOptionsHtml(client, productId)}</select>
+        </div>
+        <div class="sm:col-span-3">
+            <label class="block text-xs font-medium text-gray-600">Qté</label>
+            <input type="number" class="b2b-return-line-qty mt-1 w-full input-style" min="0.01" step="any" value="${quantity}" required>
+        </div>
+        <div class="sm:col-span-3">
+            <label class="block text-xs font-medium text-gray-600">Montant TTC</label>
+            <input type="number" class="b2b-return-line-amount mt-1 w-full input-style" min="0" step="0.01" value="${amount}" required>
+        </div>
+        <div class="sm:col-span-1 flex sm:justify-end sm:items-end sm:pb-1">
+            <button type="button" class="b2b-return-line-remove text-red-500 px-2 py-2" title="Retirer ce produit"><i class="fas fa-trash-alt"></i></button>
+        </div>
+    </div>`;
+};
+const readB2bReturnLines = () => [...document.querySelectorAll('#b2b-return-lines .b2b-return-line')].map((row) => ({
+    productId: row.querySelector('.b2b-return-line-product')?.value || '',
+    quantity: parseFloat(row.querySelector('.b2b-return-line-qty')?.value),
+    amountTtc: parseFloat(row.querySelector('.b2b-return-line-amount')?.value),
+    amountManual: row.dataset.amountManual === '1'
+}));
+const refreshB2bReturnTotal = () => {
+    const totalEl = document.getElementById('b2b-return-total');
+    if (!totalEl) return;
+    const total = readB2bReturnLines().reduce((sum, line) => sum + (Number.isFinite(line.amountTtc) ? line.amountTtc : 0), 0);
+    totalEl.textContent = `${formatKpiMoney(total)}`;
+};
+const syncB2bReturnRemoveButtons = () => {
+    const rows = document.querySelectorAll('#b2b-return-lines .b2b-return-line');
+    rows.forEach((row) => {
+        const btn = row.querySelector('.b2b-return-line-remove');
+        if (btn) btn.classList.toggle('hidden', rows.length < 2);
+    });
+};
+const renderB2bReturnLines = (lines) => {
+    const host = document.getElementById('b2b-return-lines');
+    if (!host) return;
+    const client = getB2bClient(document.getElementById('b2b-return-client')?.value);
+    const nextLines = lines?.length ? lines : [{}];
+    host.innerHTML = nextLines.map((line) => b2bReturnLineHtml(client, line)).join('');
+    syncB2bReturnRemoveButtons();
+    refreshB2bReturnTotal();
+};
+const refreshB2bReturnProducts = () => {
+    renderB2bReturnLines(readB2bReturnLines());
+};
+const refreshB2bReturnLineAmount = (row) => {
+    if (!row || row.dataset.amountManual === '1') return;
+    const amountEl = row.querySelector('.b2b-return-line-amount');
+    if (!amountEl) return;
+    amountEl.value = b2bReturnLineAmount(
+        row.querySelector('.b2b-return-line-product')?.value,
+        parseFloat(row.querySelector('.b2b-return-line-qty')?.value)
+    );
 };
 const defaultB2bEntryClientId = () => b2bLedgerClientId || b2bFilterState.clientId || allB2bClients[0]?.id || '';
 
@@ -14241,8 +14295,7 @@ document.getElementById('b2b-add-return-btn')?.addEventListener('click', () => {
     document.getElementById('b2b-return-form')?.reset();
     document.getElementById('b2b-return-client').innerHTML = b2bClientOptionsHtml(defaultB2bEntryClientId());
     document.getElementById('b2b-return-date').value = b2bDateInputValue();
-    document.getElementById('b2b-return-qty').value = '1';
-    refreshB2bReturnProducts();
+    renderB2bReturnLines([{}]);
     setB2bReturnSaving(false);
     openModal('b2b-return-modal');
 });
@@ -14251,18 +14304,53 @@ document.getElementById('b2b-return-cancel')?.addEventListener('click', () => {
     closeModal('b2b-return-modal');
 });
 document.getElementById('b2b-return-client')?.addEventListener('change', refreshB2bReturnProducts);
-document.getElementById('b2b-return-product')?.addEventListener('change', refreshB2bReturnAmount);
-document.getElementById('b2b-return-qty')?.addEventListener('input', refreshB2bReturnAmount);
+document.getElementById('b2b-return-add-line')?.addEventListener('click', () => {
+    if (b2bReturnSaveLock) return;
+    renderB2bReturnLines([...readB2bReturnLines(), {}]);
+});
+document.getElementById('b2b-return-lines')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.b2b-return-line-remove');
+    if (!btn || b2bReturnSaveLock) return;
+    const rows = [...document.querySelectorAll('#b2b-return-lines .b2b-return-line')];
+    if (rows.length < 2) return;
+    btn.closest('.b2b-return-line')?.remove();
+    syncB2bReturnRemoveButtons();
+    refreshB2bReturnTotal();
+});
+document.getElementById('b2b-return-lines')?.addEventListener('change', (e) => {
+    const row = e.target.closest('.b2b-return-line');
+    if (!row) return;
+    if (e.target.classList.contains('b2b-return-line-product')) {
+        row.dataset.amountManual = '0';
+        refreshB2bReturnLineAmount(row);
+    }
+    refreshB2bReturnTotal();
+});
+document.getElementById('b2b-return-lines')?.addEventListener('input', (e) => {
+    const row = e.target.closest('.b2b-return-line');
+    if (!row) return;
+    if (e.target.classList.contains('b2b-return-line-qty')) {
+        row.dataset.amountManual = '0';
+        refreshB2bReturnLineAmount(row);
+    }
+    if (e.target.classList.contains('b2b-return-line-amount')) row.dataset.amountManual = '1';
+    refreshB2bReturnTotal();
+});
 let b2bReturnSaveLock = false;
 const setB2bReturnSaving = (saving) => {
     const submitBtn = document.getElementById('b2b-return-submit-btn');
     const cancelBtn = document.getElementById('b2b-return-cancel');
+    const addBtn = document.getElementById('b2b-return-add-line');
     const status = document.getElementById('b2b-return-save-status');
     if (submitBtn) {
         submitBtn.disabled = saving;
         submitBtn.textContent = saving ? 'Enregistrement…' : 'Enregistrer le retour';
     }
     if (cancelBtn) cancelBtn.disabled = saving;
+    if (addBtn) addBtn.disabled = saving;
+    document.querySelectorAll('#b2b-return-form input, #b2b-return-form select, #b2b-return-lines button').forEach((el) => {
+        el.disabled = saving;
+    });
     if (status) {
         status.classList.toggle('hidden', !saving);
         status.textContent = saving ? 'Enregistrement en cours… La fenêtre se fermera dès que le retour sera enregistré.' : '';
@@ -14274,45 +14362,60 @@ document.getElementById('b2b-return-form')?.addEventListener('submit', async (e)
     if (b2bReturnSaveLock) return;
     if (!canWrite('b2b')) return showToast('Permission refusée.');
     const client = getB2bClient(document.getElementById('b2b-return-client')?.value);
-    const product = allProducts.find((p) => p.id === document.getElementById('b2b-return-product')?.value);
-    const quantity = parseFloat(document.getElementById('b2b-return-qty')?.value);
-    const amountTtc = parseFloat(document.getElementById('b2b-return-amount')?.value);
     const date = b2bNoonDate(document.getElementById('b2b-return-date')?.value);
     const reason = document.getElementById('b2b-return-reason')?.value.trim() || '';
+    const lines = readB2bReturnLines();
     if (!client) return showToast('Choisis un client.');
-    if (!product) return showToast('Choisis un produit.');
-    if (!(quantity > 0)) return showToast('La quantité doit être positive.');
-    if (!(amountTtc >= 0)) return showToast('Montant du retour invalide.');
     if (!date) return showToast('Date requise.');
-    const amountHt = amountTtc / (1 + productVatRate(product.type));
+    if (!lines.length) return showToast('Ajoute au moins un produit.');
+    const prepared = [];
+    for (const line of lines) {
+        const product = allProducts.find((p) => p.id === line.productId);
+        if (!product) return showToast('Choisis un produit.');
+        if (!(line.quantity > 0)) return showToast('La quantité doit être positive.');
+        if (!(line.amountTtc >= 0)) return showToast('Montant du retour invalide.');
+        const amountTtc = roundMoney(line.amountTtc);
+        prepared.push({
+            product,
+            quantity: line.quantity,
+            amountTtc,
+            payload: {
+                productId: product.id,
+                productName: product.name,
+                productType: product.type || '',
+                quantity: line.quantity,
+                unitPriceTtc: Number(product.price) || 0,
+                amountTtc,
+                amountHt: roundMoney(amountTtc / (1 + productVatRate(product.type))),
+                date,
+                reason,
+                stockUntouched: true,
+                b2bClientId: client.id,
+                b2bClientName: client.name || '',
+                createdAt: serverTimestamp()
+            }
+        });
+    }
     b2bReturnSaveLock = true;
     setB2bReturnSaving(true);
-    const payload = {
-        productId: product.id,
-        productName: product.name,
-        productType: product.type || '',
-        quantity,
-        unitPriceTtc: Number(product.price) || 0,
-        amountTtc: roundMoney(amountTtc),
-        amountHt: roundMoney(amountHt),
-        date,
-        reason,
-        stockUntouched: true,
-        b2bClientId: client.id,
-        b2bClientName: client.name || '',
-        createdAt: serverTimestamp()
-    };
     try {
-        const ref = doc(productReturnsCol);
+        const batch = writeBatch(db);
+        const saved = prepared.map((line) => {
+            const ref = doc(productReturnsCol);
+            batch.set(ref, line.payload);
+            return { id: ref.id, ...line.payload, createdAt: { seconds: Math.floor(Date.now() / 1000) } };
+        });
         await waitForB2bWrite(
-            setDoc(ref, payload),
+            batch.commit(),
             'Le retour n\'a pas été confirmé par le serveur.'
         );
-        localUpsert(allProductReturns, { id: ref.id, ...payload, createdAt: { seconds: Math.floor(Date.now() / 1000) } });
+        saved.forEach((item) => localUpsert(allProductReturns, item));
         closeModal('b2b-return-modal');
-        showToast('Retour B2B enregistré.');
+        const totalTtc = prepared.reduce((sum, line) => sum + line.amountTtc, 0);
+        showToast(prepared.length > 1 ? `${prepared.length} retours B2B enregistrés.` : 'Retour B2B enregistré.');
         refreshVisibleUiNow();
-        logActivity('B2B', 'Retour', `${client.name} · ${quantity} × ${product.name} · −${amountTtc.toFixed(2)} Mad TTC`);
+        const detail = prepared.map((line) => `${line.quantity} × ${line.product.name}`).join(', ');
+        logActivity('B2B', 'Retour', `${client.name} · ${detail} · −${totalTtc.toFixed(2)} Mad TTC`);
     } catch (error) {
         console.error(error);
         showToast('Erreur lors de l\'enregistrement du retour.');
