@@ -13230,19 +13230,80 @@ const b2bDraftTotals = () => b2bOrderDraftItems.reduce((acc, item) => {
     return acc;
 }, { ht: 0, vat: 0, ttc: 0 });
 
+const B2B_WRITE_WAIT_MS = 2500;
+const B2B_TRANSACTION_WAIT_MS = 8000;
+
+// Firestore ne termine addDoc/setDoc/commit qu'après la confirmation du serveur.
+// L'écriture est déjà dans le cache local, donc l'écran ne doit pas rester bloqué si le serveur tarde.
+const waitForB2bWrite = (writePromise, lateFailureMessage) => new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve('pending');
+        writePromise.then(
+            () => {},
+            (error) => {
+                console.error(error);
+                showToast(lateFailureMessage);
+            }
+        );
+    }, B2B_WRITE_WAIT_MS);
+    writePromise.then(
+        () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve('acked');
+        },
+        (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(error);
+        }
+    );
+});
+
+const waitForB2bTransaction = (transactionPromise) => new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const error = new Error('Le serveur met trop de temps à répondre. Réessayez.');
+        error.b2bMessage = error.message;
+        reject(error);
+        transactionPromise.catch((lateError) => console.error(lateError));
+    }, B2B_TRANSACTION_WAIT_MS);
+    transactionPromise.then(
+        (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+        },
+        (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(error);
+        }
+    );
+});
+
 const nextB2bDocumentNumber = async (kind) => {
     // kind = 'order' | 'bl' | 'invoice'
     const year = new Date().getFullYear();
     const prefixes = { order: 'CMD', bl: 'BL', invoice: 'FAC' };
     const field = kind === 'order' ? 'order' : (kind === 'bl' ? 'bl' : 'invoice');
     let next = 1;
-    await runTransaction(db, async (tx) => {
+    await waitForB2bTransaction(runTransaction(db, async (tx) => {
         const snap = await tx.get(b2bCountersRef);
         const data = snap.exists() ? snap.data() : {};
         const yearBag = data[year] || {};
         next = (Number(yearBag[field]) || 0) + 1;
         tx.set(b2bCountersRef, { [year]: { ...yearBag, [field]: next } }, { merge: true });
-    });
+    }));
     return `${prefixes[kind]}-${year}-${String(next).padStart(4, '0')}`;
 };
 
@@ -14242,7 +14303,11 @@ document.getElementById('b2b-return-form')?.addEventListener('submit', async (e)
         createdAt: serverTimestamp()
     };
     try {
-        const ref = await addDoc(productReturnsCol, payload);
+        const ref = doc(productReturnsCol);
+        await waitForB2bWrite(
+            setDoc(ref, payload),
+            'Le retour n\'a pas été confirmé par le serveur.'
+        );
         localUpsert(allProductReturns, { id: ref.id, ...payload, createdAt: { seconds: Math.floor(Date.now() / 1000) } });
         closeModal('b2b-return-modal');
         showToast('Retour B2B enregistré.');
@@ -14318,7 +14383,11 @@ document.getElementById('b2b-transport-form')?.addEventListener('submit', async 
         createdAt: serverTimestamp()
     };
     try {
-        const ref = await addDoc(b2bTransportsCol, payload);
+        const ref = doc(b2bTransportsCol);
+        await waitForB2bWrite(
+            setDoc(ref, payload),
+            'Le transport n\'a pas été confirmé par le serveur.'
+        );
         localUpsert(allB2bTransports, { id: ref.id, ...payload });
         closeModal('b2b-transport-modal');
         showToast('Transport supplémentaire enregistré.');
@@ -14548,7 +14617,10 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
                 before: existing,
                 after: updatedOrder
             });
-            await batch.commit();
+            await waitForB2bWrite(
+                batch.commit(),
+                'La commande n\'a pas été confirmée par le serveur.'
+            );
             localUpsert(allB2bOrders, updatedOrder, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
             const clientName = getB2bClient(clientId)?.name || '';
             closeModal('b2b-order-modal');
@@ -14604,7 +14676,10 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
             before: null,
             after: createdOrder
         });
-        await batch.commit();
+        await waitForB2bWrite(
+            batch.commit(),
+            'La commande n\'a pas été confirmée par le serveur.'
+        );
         localUpsert(allB2bOrders, createdOrder, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
         const clientName = getB2bClient(clientId)?.name || '';
         closeModal('b2b-order-modal');
@@ -14613,7 +14688,7 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
         logActivity('B2B', 'Commande', `${orderNumber} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
     } catch (error) {
         console.error(error);
-        showToast('Erreur lors de l\'enregistrement de la commande.');
+        showToast(error?.b2bMessage || 'Erreur lors de l\'enregistrement de la commande.');
     } finally {
         b2bOrderSaveLock = false;
         setB2bOrderSaving(false);
