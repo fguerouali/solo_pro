@@ -135,6 +135,8 @@
 
         .btn-primary { @apply bg-gray-800 text-white font-bold py-2 px-4 rounded-lg shadow-md hover:bg-gray-900 transition-all transform hover:scale-105; }
         .btn-secondary { @apply bg-gray-200 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-300 transition-all; }
+        .btn-primary:disabled { opacity: 1; background-color: #4b5563; cursor: wait; transform: none; }
+        .btn-secondary:disabled { opacity: 0.75; cursor: wait; }
         .input-style { @apply p-2 border border-gray-300 rounded-lg shadow-sm focus:ring-gray-800 focus:border-gray-800; }
         
         .kpi-filter-btn.active {
@@ -2132,6 +2134,7 @@
                     <span id="b2b-order-totals">0,00 / 0,00 Mad</span>
                 </div>
             </div>
+            <p id="b2b-order-save-status" class="hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900" role="status" aria-live="polite"></p>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" id="b2b-order-cancel" class="btn-secondary">Annuler</button>
                 <button type="submit" id="b2b-order-submit-btn" class="btn-primary">Enregistrer &amp; déduire le stock</button>
@@ -14013,7 +14016,30 @@ const openB2bOrderEditor = (order) => {
     renderB2bOrderItemsDraft();
     const submitBtn = document.getElementById('b2b-order-submit-btn');
     if (submitBtn) submitBtn.textContent = order.stockDeducted ? 'Enregistrer (ajustement stock)' : 'Enregistrer';
+    setB2bOrderSaving(false);
     openModal('b2b-order-modal');
+};
+
+let b2bOrderSaveLock = false;
+let b2bOrderSubmitLabel = 'Enregistrer & déduire le stock';
+
+const setB2bOrderSaving = (saving) => {
+    const submitBtn = document.getElementById('b2b-order-submit-btn');
+    const cancelBtn = document.getElementById('b2b-order-cancel');
+    const addBtn = document.getElementById('b2b-order-add-item');
+    const status = document.getElementById('b2b-order-save-status');
+    if (submitBtn) {
+        if (saving) b2bOrderSubmitLabel = submitBtn.textContent || b2bOrderSubmitLabel;
+        submitBtn.disabled = saving;
+        if (saving) submitBtn.textContent = 'Enregistrement…';
+        else if (submitBtn.textContent === 'Enregistrement…') submitBtn.textContent = b2bOrderSubmitLabel;
+    }
+    if (cancelBtn) cancelBtn.disabled = saving;
+    if (addBtn) addBtn.disabled = saving;
+    if (status) {
+        status.classList.toggle('hidden', !saving);
+        status.textContent = saving ? 'Enregistrement en cours… La fenêtre se fermera dès que la commande sera enregistrée.' : '';
+    }
 };
 
 const openB2bOrderRelaunch = (order) => {
@@ -14054,6 +14080,7 @@ const openB2bOrderRelaunch = (order) => {
     renderB2bOrderItemsDraft();
     const submitBtn = document.getElementById('b2b-order-submit-btn');
     if (submitBtn) submitBtn.textContent = 'Enregistrer & déduire le stock';
+    setB2bOrderSaving(false);
     openModal('b2b-order-modal');
 };
 
@@ -14353,11 +14380,16 @@ document.getElementById('b2b-add-order-btn')?.addEventListener('click', () => {
     renderB2bOrderItemsDraft();
     const submitBtn = document.getElementById('b2b-order-submit-btn');
     if (submitBtn) submitBtn.textContent = 'Enregistrer & déduire le stock';
+    setB2bOrderSaving(false);
     openModal('b2b-order-modal');
 });
-document.getElementById('b2b-order-cancel')?.addEventListener('click', () => closeModal('b2b-order-modal'));
+document.getElementById('b2b-order-cancel')?.addEventListener('click', () => {
+    if (b2bOrderSaveLock) return;
+    closeModal('b2b-order-modal');
+});
 document.getElementById('b2b-order-client')?.addEventListener('change', populateB2bOrderProducts);
 document.getElementById('b2b-order-add-item')?.addEventListener('click', () => {
+    if (b2bOrderSaveLock) return;
     const productId = document.getElementById('b2b-order-product')?.value;
     const quantity = parseFloat(document.getElementById('b2b-order-qty')?.value);
     const product = allProducts.find((p) => p.id === productId);
@@ -14379,12 +14411,13 @@ document.getElementById('b2b-order-add-item')?.addEventListener('click', () => {
 });
 document.getElementById('b2b-order-items')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.b2b-remove-item');
-    if (!btn) return;
+    if (!btn || b2bOrderSaveLock) return;
     b2bOrderDraftItems.splice(Number(btn.dataset.index), 1);
     renderB2bOrderItemsDraft();
 });
 document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (b2bOrderSaveLock) return;
     if (!canWrite('b2b')) return showToast('Permission refusée.');
     const editId = document.getElementById('b2b-order-id')?.value || '';
     const clientId = document.getElementById('b2b-order-client')?.value;
@@ -14403,6 +14436,8 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
         price: item.unitTtc
     }));
     const notes = document.getElementById('b2b-order-notes')?.value.trim() || '';
+    b2bOrderSaveLock = true;
+    setB2bOrderSaving(true);
     try {
         if (editId) {
             const existing = allB2bOrders.find((o) => o.id === editId);
@@ -14461,11 +14496,11 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
             });
             await batch.commit();
             localUpsert(allB2bOrders, updatedOrder, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
-            refreshVisibleUiNow();
             const clientName = getB2bClient(clientId)?.name || '';
-            logActivity('B2B', 'Modification', `${existing.orderNumber || ''} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
             closeModal('b2b-order-modal');
             showToast(`Commande ${existing.orderNumber || ''} mise à jour.`);
+            refreshVisibleUiNow();
+            logActivity('B2B', 'Modification', `${existing.orderNumber || ''} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
             return;
         }
 
@@ -14517,14 +14552,17 @@ document.getElementById('b2b-order-form')?.addEventListener('submit', async (e) 
         });
         await batch.commit();
         localUpsert(allB2bOrders, createdOrder, (a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
-        refreshVisibleUiNow();
         const clientName = getB2bClient(clientId)?.name || '';
-        logActivity('B2B', 'Commande', `${orderNumber} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
         closeModal('b2b-order-modal');
         showToast(`Commande ${orderNumber} enregistrée, stock déduit.`);
+        refreshVisibleUiNow();
+        logActivity('B2B', 'Commande', `${orderNumber} · ${clientName} · ${money(totals.ttc).toFixed(2)} Mad TTC`);
     } catch (error) {
         console.error(error);
         showToast('Erreur lors de l\'enregistrement de la commande.');
+    } finally {
+        b2bOrderSaveLock = false;
+        setB2bOrderSaving(false);
     }
 });
 
