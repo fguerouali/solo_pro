@@ -2055,9 +2055,10 @@
                 <label for="b2b-return-reason" class="block text-sm font-medium text-gray-700">Motif <span class="text-gray-400 font-normal">(facultatif)</span></label>
                 <input type="text" id="b2b-return-reason" class="mt-1 w-full input-style" placeholder="Produit abîmé, invendu…">
             </div>
+            <p id="b2b-return-save-status" class="hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900" role="status" aria-live="polite"></p>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" id="b2b-return-cancel" class="btn-secondary">Annuler</button>
-                <button type="submit" class="btn-primary">Enregistrer le retour</button>
+                <button type="submit" id="b2b-return-submit-btn" class="btn-primary">Enregistrer le retour</button>
             </div>
         </form>
     </div>
@@ -2088,9 +2089,10 @@
                 <label for="b2b-transport-note" class="block text-sm font-medium text-gray-700">Note <span class="text-gray-400 font-normal">(facultatif)</span></label>
                 <input type="text" id="b2b-transport-note" class="mt-1 w-full input-style" placeholder="Livraison urgente, aller-retour…">
             </div>
+            <p id="b2b-transport-save-status" class="hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900" role="status" aria-live="polite"></p>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" id="b2b-transport-cancel" class="btn-secondary">Annuler</button>
-                <button type="submit" class="btn-primary">Enregistrer</button>
+                <button type="submit" id="b2b-transport-submit-btn" class="btn-primary">Enregistrer</button>
             </div>
         </form>
     </div>
@@ -2947,7 +2949,7 @@
         </div>
     </div>
 
-    <div id="toast" class="hidden fixed bottom-5 right-5 bg-gray-900 text-white py-2 px-5 rounded-lg shadow-lg">
+    <div id="toast" class="hidden fixed bottom-5 right-5 z-[80] bg-gray-900 text-white py-2 px-5 rounded-lg shadow-lg">
         <p id="toast-message"></p>
     </div>
 <div id="employee-modal" class="modal fixed z-10 inset-0 overflow-y-auto bg-black bg-opacity-50 items-center justify-center p-4">
@@ -14180,14 +14182,35 @@ document.getElementById('b2b-add-return-btn')?.addEventListener('click', () => {
     document.getElementById('b2b-return-date').value = b2bDateInputValue();
     document.getElementById('b2b-return-qty').value = '1';
     refreshB2bReturnProducts();
+    setB2bReturnSaving(false);
     openModal('b2b-return-modal');
 });
-document.getElementById('b2b-return-cancel')?.addEventListener('click', () => closeModal('b2b-return-modal'));
+document.getElementById('b2b-return-cancel')?.addEventListener('click', () => {
+    if (b2bReturnSaveLock) return;
+    closeModal('b2b-return-modal');
+});
 document.getElementById('b2b-return-client')?.addEventListener('change', refreshB2bReturnProducts);
 document.getElementById('b2b-return-product')?.addEventListener('change', refreshB2bReturnAmount);
 document.getElementById('b2b-return-qty')?.addEventListener('input', refreshB2bReturnAmount);
+let b2bReturnSaveLock = false;
+const setB2bReturnSaving = (saving) => {
+    const submitBtn = document.getElementById('b2b-return-submit-btn');
+    const cancelBtn = document.getElementById('b2b-return-cancel');
+    const status = document.getElementById('b2b-return-save-status');
+    if (submitBtn) {
+        submitBtn.disabled = saving;
+        submitBtn.textContent = saving ? 'Enregistrement…' : 'Enregistrer le retour';
+    }
+    if (cancelBtn) cancelBtn.disabled = saving;
+    if (status) {
+        status.classList.toggle('hidden', !saving);
+        status.textContent = saving ? 'Enregistrement en cours… La fenêtre se fermera dès que le retour sera enregistré.' : '';
+    }
+};
+
 document.getElementById('b2b-return-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (b2bReturnSaveLock) return;
     if (!canWrite('b2b')) return showToast('Permission refusée.');
     const client = getB2bClient(document.getElementById('b2b-return-client')?.value);
     const product = allProducts.find((p) => p.id === document.getElementById('b2b-return-product')?.value);
@@ -14201,6 +14224,8 @@ document.getElementById('b2b-return-form')?.addEventListener('submit', async (e)
     if (!(amountTtc >= 0)) return showToast('Montant du retour invalide.');
     if (!date) return showToast('Date requise.');
     const amountHt = amountTtc / (1 + productVatRate(product.type));
+    b2bReturnSaveLock = true;
+    setB2bReturnSaving(true);
     const payload = {
         productId: product.id,
         productName: product.name,
@@ -14219,13 +14244,16 @@ document.getElementById('b2b-return-form')?.addEventListener('submit', async (e)
     try {
         const ref = await addDoc(productReturnsCol, payload);
         localUpsert(allProductReturns, { id: ref.id, ...payload, createdAt: { seconds: Math.floor(Date.now() / 1000) } });
+        closeModal('b2b-return-modal');
+        showToast('Retour B2B enregistré.');
         refreshVisibleUiNow();
         logActivity('B2B', 'Retour', `${client.name} · ${quantity} × ${product.name} · −${amountTtc.toFixed(2)} Mad TTC`);
-        showToast('Retour B2B enregistré.');
-        closeModal('b2b-return-modal');
     } catch (error) {
         console.error(error);
         showToast('Erreur lors de l\'enregistrement du retour.');
+    } finally {
+        b2bReturnSaveLock = false;
+        setB2bReturnSaving(false);
     }
 });
 
@@ -14241,12 +14269,33 @@ document.getElementById('b2b-add-transport-btn')?.addEventListener('click', () =
     document.getElementById('b2b-transport-client').innerHTML = b2bClientOptionsHtml(defaultB2bEntryClientId());
     document.getElementById('b2b-transport-date').value = b2bDateInputValue();
     refreshB2bTransportTtc();
+    setB2bTransportSaving(false);
     openModal('b2b-transport-modal');
 });
-document.getElementById('b2b-transport-cancel')?.addEventListener('click', () => closeModal('b2b-transport-modal'));
+document.getElementById('b2b-transport-cancel')?.addEventListener('click', () => {
+    if (b2bTransportSaveLock) return;
+    closeModal('b2b-transport-modal');
+});
 document.getElementById('b2b-transport-amount')?.addEventListener('input', refreshB2bTransportTtc);
+let b2bTransportSaveLock = false;
+const setB2bTransportSaving = (saving) => {
+    const submitBtn = document.getElementById('b2b-transport-submit-btn');
+    const cancelBtn = document.getElementById('b2b-transport-cancel');
+    const status = document.getElementById('b2b-transport-save-status');
+    if (submitBtn) {
+        submitBtn.disabled = saving;
+        submitBtn.textContent = saving ? 'Enregistrement…' : 'Enregistrer';
+    }
+    if (cancelBtn) cancelBtn.disabled = saving;
+    if (status) {
+        status.classList.toggle('hidden', !saving);
+        status.textContent = saving ? 'Enregistrement en cours… La fenêtre se fermera dès que le transport sera enregistré.' : '';
+    }
+};
+
 document.getElementById('b2b-transport-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (b2bTransportSaveLock) return;
     if (!canWrite('b2b')) return showToast('Permission refusée.');
     const client = getB2bClient(document.getElementById('b2b-transport-client')?.value);
     const amountHt = parseFloat(document.getElementById('b2b-transport-amount')?.value);
@@ -14255,6 +14304,8 @@ document.getElementById('b2b-transport-form')?.addEventListener('submit', async 
     if (!client) return showToast('Choisis un client.');
     if (!(amountHt > 0)) return showToast('Montant invalide.');
     if (!date) return showToast('Date requise.');
+    b2bTransportSaveLock = true;
+    setB2bTransportSaving(true);
     const payload = {
         clientId: client.id,
         clientName: client.name || '',
@@ -14269,13 +14320,16 @@ document.getElementById('b2b-transport-form')?.addEventListener('submit', async 
     try {
         const ref = await addDoc(b2bTransportsCol, payload);
         localUpsert(allB2bTransports, { id: ref.id, ...payload });
+        closeModal('b2b-transport-modal');
+        showToast('Transport supplémentaire enregistré.');
         refreshVisibleUiNow();
         logActivity('B2B', 'Transport', `${client.name} · ${amountHt.toFixed(2)} Mad HT · ${formatDateToDDMMYYYY(date).split(' à ')[0]}`);
-        showToast('Transport supplémentaire enregistré.');
-        closeModal('b2b-transport-modal');
     } catch (error) {
         console.error(error);
         showToast('Erreur lors de l\'enregistrement du transport.');
+    } finally {
+        b2bTransportSaveLock = false;
+        setB2bTransportSaving(false);
     }
 });
 
