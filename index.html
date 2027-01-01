@@ -13496,11 +13496,85 @@ const B2B_PRINT_STYLES = `
   }
 `;
 
-const buildB2bPrintDocument = (title, bodyHtml) => `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title>
-<style>${B2B_PRINT_STYLES}</style></head><body>
-<div class="sheet">${bodyHtml}</div>
+const B2B_ONE_PAGE_STYLES = `
+  @page { size: A4; margin: 8mm 10mm 8mm 10mm; }
+  html, body { height: auto; }
+  .sheet.fit-one-page { max-width: none; margin: 0; padding: 0; }
+  .sheet.fit-one-page .logo { width: 92px; }
+  .sheet.fit-one-page .title { font-size: 18px; margin: 8px 0 6px; }
+  .sheet.fit-one-page .meta { line-height: 1.35; margin-bottom: 8px; }
+  .sheet.fit-one-page .parties { gap: 12px; padding: 8px 10px; margin-bottom: 10px; }
+  .sheet.fit-one-page .parties h3 { margin-bottom: 4px; }
+  .sheet.fit-one-page .parties p { line-height: 1.3; }
+  .sheet.fit-one-page table.items th { font-size: 11px; padding: 4px 7px; }
+  .sheet.fit-one-page table.items td { padding: 3px 7px; }
+  .sheet.fit-one-page .totals { margin-top: 8px; line-height: 1.4; }
+  .sheet.fit-one-page .note { margin-top: 8px; }
+  .sheet.fit-one-page .stamp { margin-top: 4px; min-height: 0; text-align: right; }
+  .sheet.fit-one-page .stamp img { position: static; width: 124px; }
+  @media print {
+    html, body { overflow: hidden; }
+  }
+`;
+
+const B2B_ONE_PAGE_SCRIPT = `
+<script>
+(function () {
+  const pageHeightPx = () => {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:268mm;';
+    document.body.appendChild(probe);
+    const height = probe.getBoundingClientRect().height;
+    probe.remove();
+    return height;
+  };
+  const contentHeight = (sheet) => {
+    const top = sheet.getBoundingClientRect().top;
+    let bottom = sheet.getBoundingClientRect().bottom;
+    sheet.querySelectorAll('*').forEach((el) => {
+      bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
+    });
+    return bottom - top;
+  };
+  const fit = () => {
+    const sheet = document.querySelector('.sheet.fit-one-page');
+    if (!sheet) return;
+    sheet.style.zoom = '1';
+    const available = pageHeightPx();
+    const height = contentHeight(sheet);
+    if (!(available > 0) || height <= available) return;
+    let zoom = available / height;
+    sheet.style.zoom = String(zoom);
+    let guard = 0;
+    while (contentHeight(sheet) > available && guard < 6) {
+      zoom *= available / contentHeight(sheet);
+      sheet.style.zoom = String(zoom);
+      guard += 1;
+    }
+  };
+  const schedule = () => {
+    fit();
+    requestAnimationFrame(fit);
+  };
+  window.addEventListener('load', schedule);
+  window.addEventListener('beforeprint', fit);
+  window.addEventListener('resize', schedule);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+  Array.prototype.forEach.call(document.images, function (img) {
+    if (!img.complete) img.addEventListener('load', schedule);
+  });
+})();
+<\/script>`;
+
+const buildB2bPrintDocument = (title, bodyHtml, options = {}) => {
+    const fitOnePage = !!options.fitOnePage;
+    return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title>
+<style>${B2B_PRINT_STYLES}${fitOnePage ? B2B_ONE_PAGE_STYLES : ''}</style></head><body>
+<div class="sheet${fitOnePage ? ' fit-one-page' : ''}">${bodyHtml}</div>
 <p class="actions"><button type="button" onclick="window.print()">Imprimer / PDF</button></p>
+${fitOnePage ? B2B_ONE_PAGE_SCRIPT : ''}
 </body></html>`;
+};
 
 // Ouvre immédiatement (pendant le clic) : Chrome bloque sinon après un await.
 const openB2bPrintShell = () => {
@@ -13518,11 +13592,11 @@ const openB2bPrintShell = () => {
     return win;
 };
 
-const writeB2bPrintWindow = (win, title, bodyHtml) => {
+const writeB2bPrintWindow = (win, title, bodyHtml, options = {}) => {
     if (!win || win.closed) return false;
     try {
         win.document.open();
-        win.document.write(buildB2bPrintDocument(title, bodyHtml));
+        win.document.write(buildB2bPrintDocument(title, bodyHtml, options));
         win.document.close();
         win.focus();
         return true;
@@ -13559,25 +13633,25 @@ const ensureB2bPreviewModal = () => {
     return modal;
 };
 
-const showB2bPrintPreview = (title, bodyHtml) => {
+const showB2bPrintPreview = (title, bodyHtml, options = {}) => {
     ensureB2bPreviewModal();
     const titleEl = document.getElementById('b2b-print-preview-title');
     if (titleEl) titleEl.textContent = title;
     const frame = document.getElementById('b2b-print-preview-frame');
     if (frame) {
-        frame.srcdoc = buildB2bPrintDocument(title, bodyHtml);
+        frame.srcdoc = buildB2bPrintDocument(title, bodyHtml, options);
     }
     openModal('b2b-print-preview-modal');
 };
 
-const openB2bPrintWindow = (title, bodyHtml, existingWin = null) => {
+const openB2bPrintWindow = (title, bodyHtml, existingWin = null, options = {}) => {
     const win = existingWin && !existingWin.closed ? existingWin : openB2bPrintShell();
-    if (win && writeB2bPrintWindow(win, title, bodyHtml)) return true;
+    if (win && writeB2bPrintWindow(win, title, bodyHtml, options)) return true;
     if (win && !win.closed) {
         try { win.close(); } catch (error) { /* ignore */ }
     }
     // Secours sans pop-up : aperçu dans l'app.
-    showB2bPrintPreview(title, bodyHtml);
+    showB2bPrintPreview(title, bodyHtml, options);
     return false;
 };
 
@@ -14959,7 +15033,8 @@ document.getElementById('b2b-ledger-invoice-btn')?.addEventListener('click', asy
                 returns: clientReturns,
                 transports: clientTransports
             }),
-            printWin
+            printWin,
+            { fitOnePage: true }
         );
     } catch (error) {
         console.error(error);
@@ -14967,7 +15042,6 @@ document.getElementById('b2b-ledger-invoice-btn')?.addEventListener('click', asy
         showToast('Impossible de générer la facture globale.');
     }
 });
-
 document.getElementById('b2b-ledger-csv-btn')?.addEventListener('click', () => {
     const entries = getB2bLedgerEntries();
     const typeLabels = { order: 'Commande', return: 'Retour', transport: 'Transport supplémentaire' };
