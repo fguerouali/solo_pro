@@ -3402,7 +3402,36 @@ let allDailyPayments = [];
             if (appLoader.hidden || !appLoader.startupDone || appLoader.pending.size > 0) return;
             paintAppLoader();
             flushAppRefresh();
+            prepareStartupModules();
             requestAnimationFrame(() => requestAnimationFrame(hideAppLoader));
+        };
+
+        const prepareStartupModules = () => {
+            try {
+                populateSupplierSelects();
+                populateProductSelects();
+                populateIngredientSelects();
+                if (canRead('purchases')) {
+                    renderSuppliers();
+                    renderPurchaseOrders(getFilteredPurchaseOrders());
+                    renderPending.suppliers = false;
+                    renderPending.purchaseOrders = false;
+                }
+                if (canRead('orders')) {
+                    renderOrderHistory(getFilteredOrderHistory());
+                    renderLossHistory();
+                    renderReturnHistory();
+                    renderPending.orders = false;
+                    renderPending.losses = false;
+                    renderPending.returns = false;
+                }
+                if (canRead('finance')) {
+                    renderDailyPayments();
+                    renderPending.dailyPayments = false;
+                }
+            } catch (error) {
+                console.error('Préparation des modules:', error);
+            }
         };
 
         const finishAppStartup = () => {
@@ -3811,7 +3840,7 @@ let allDailyPayments = [];
         function listenToAllCollections() {
             if (dataListenersStarted) return;
             dataListenersStarted = true;
-            backgroundSnapshot('suppliers', suppliersCol, snapshot => {
+            trackedSnapshot('suppliers', suppliersCol, snapshot => {
                 allSuppliers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 if (!snapshot.metadata?.fromCache) poChargeSyncState.suppliers = true;
                 schedulePurchaseChargeSync();
