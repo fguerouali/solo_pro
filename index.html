@@ -9,6 +9,13 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.tailwindcss.com">
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js" crossorigin>
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js" crossorigin>
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js" crossorigin>
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <style>
@@ -2329,7 +2336,7 @@
             <button type="button" id="glovo-poc-clear" class="text-sm text-red-600 hover:text-red-800">Effacer le jeton</button>
         </div>
     </div>
-    <div class="bg-white rounded-2xl shadow-lg overflow-hidden">
+    <div id="glovo-contacts-panel" class="bg-white rounded-2xl shadow-lg overflow-hidden">
         <div class="overflow-x-auto">
         <table class="min-w-full text-sm">
             <thead class="bg-gray-50 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">
@@ -3395,7 +3402,36 @@ let allDailyPayments = [];
             if (appLoader.hidden || !appLoader.startupDone || appLoader.pending.size > 0) return;
             paintAppLoader();
             flushAppRefresh();
+            prepareStartupModules();
             requestAnimationFrame(() => requestAnimationFrame(hideAppLoader));
+        };
+
+        const prepareStartupModules = () => {
+            try {
+                populateSupplierSelects();
+                populateProductSelects();
+                populateIngredientSelects();
+                if (canRead('purchases')) {
+                    renderSuppliers();
+                    renderPurchaseOrders(getFilteredPurchaseOrders());
+                    renderPending.suppliers = false;
+                    renderPending.purchaseOrders = false;
+                }
+                if (canRead('orders')) {
+                    renderOrderHistory(getFilteredOrderHistory());
+                    renderLossHistory();
+                    renderReturnHistory();
+                    renderPending.orders = false;
+                    renderPending.losses = false;
+                    renderPending.returns = false;
+                }
+                if (canRead('finance')) {
+                    renderDailyPayments();
+                    renderPending.dailyPayments = false;
+                }
+            } catch (error) {
+                console.error('Préparation des modules:', error);
+            }
         };
 
         const finishAppStartup = () => {
@@ -3417,17 +3453,19 @@ let allDailyPayments = [];
         };
 
         // onSnapshot qui signale au chargement que la première réponse est arrivée (même en cas d'erreur).
-        const trackedSnapshot = (name, target, onNext, onError) => {
-            registerLoad(name);
+        const trackedSnapshot = (name, target, onNext, onError, options = {}) => {
+            const blockStartup = options.blockStartup !== false;
+            if (blockStartup) registerLoad(name);
             return onSnapshot(target, (snapshot) => {
-                try { onNext(snapshot); } finally { markLoaded(name); }
+                try { onNext(snapshot); } finally { if (blockStartup) markLoaded(name); }
             }, (error) => {
                 try {
                     if (onError) onError(error);
                     else console.error(`Chargement ${name}:`, error);
-                } finally { markLoaded(name); }
+                } finally { if (blockStartup) markLoaded(name); }
             });
         };
+        const backgroundSnapshot = (name, target, onNext, onError) => trackedSnapshot(name, target, onNext, onError, { blockStartup: false });
 
         buildLoaderVeil();
         setLoaderBlocked(true);
@@ -3505,8 +3543,7 @@ let allDailyPayments = [];
             applyPermissions();
             listenToAllCollections();
             listenToUsers();
-            await ensureChecklistConfig();
-            populateAdminChecklistConfig();
+            ensureChecklistConfig().then(() => populateAdminChecklistConfig()).catch((error) => console.error(error));
             document.getElementById('payment-date').value = getTodayDateString();
             updateDailyPaymentCalculations();
             autofillFinanceFromJournal();
@@ -3524,13 +3561,30 @@ let allDailyPayments = [];
             const lastDayOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
             document.getElementById('export-start-date').value = `${firstDayOfMonth.getFullYear()}-${String(firstDayOfMonth.getMonth() + 1).padStart(2, '0')}-${String(firstDayOfMonth.getDate()).padStart(2, '0')}`;
             document.getElementById('export-end-date').value = `${lastDayOfMonth.getFullYear()}-${String(lastDayOfMonth.getMonth() + 1).padStart(2, '0')}-${String(lastDayOfMonth.getDate()).padStart(2, '0')}`;
-            refreshGoogleReviews();
-            loadLatestAiAnalysis();
             loadGlovoNotifyKeys();
             refreshGlovoBridgeUi();
-            registerGlovoBridgeWithProxy();
-            startGlovoBackgroundWatch();
             finishAppStartup();
+            scheduleDeferredStartupWork();
+        };
+
+        const scheduleDeferredStartupWork = () => {
+            const run = () => {
+                if (!currentUserProfile) return;
+                refreshGoogleReviews();
+                loadLatestAiAnalysis();
+                registerGlovoBridgeWithProxy();
+                startGlovoBackgroundWatch();
+                pruneOldActivityLogs();
+            };
+            const waitUntilUsable = () => {
+                if (!appLoader.hidden) {
+                    requestAnimationFrame(waitUntilUsable);
+                    return;
+                }
+                if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1200 });
+                else setTimeout(run, 0);
+            };
+            waitUntilUsable();
         };
 
         const createUserAccount = async (username, password, role, usePrimaryAuth = false) => {
@@ -3661,7 +3715,7 @@ let allDailyPayments = [];
 
         const listenToUsers = () => {
             if (!usersCol || !isSuperadmin()) return;
-            trackedSnapshot('users', usersCol, snapshot => {
+            backgroundSnapshot('users', usersCol, snapshot => {
                 allAppUsers = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 allAppUsers.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
                 renderUsersList();
@@ -3819,10 +3873,10 @@ let allDailyPayments = [];
                 markDirty('orders', 'kpis', 'ingredients', 'marketing', 'inventaire');
             });
             if (glovoLiveOrdersCol && canRead('glovo')) {
-                trackedSnapshot('glovoLiveOrders', glovoLiveOrdersCol, snapshot => {
+                backgroundSnapshot('glovoLiveOrders', glovoLiveOrdersCol, snapshot => {
                     allGlovoLiveOrders = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
                     allGlovoLiveOrders.sort((a, b) => String(b.promisedTime || b.updatedAt || '').localeCompare(String(a.promisedTime || a.updatedAt || '')));
-                    renderGlovoContacts();
+                    if (document.getElementById('glovo-content')?.classList.contains('active')) renderGlovoContacts();
                 });
             }
             trackedSnapshot('losses', lossesCol, snapshot => {
@@ -3844,22 +3898,22 @@ let allDailyPayments = [];
                 schedulePurchaseChargeSync();
                 markDirty('charges', 'kpis', 'marketing');
             });
-            trackedSnapshot('employees', employeesCol, snapshot => {
+            backgroundSnapshot('employees', employeesCol, snapshot => {
                 allEmployees = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allEmployees.sort((a, b) => a.name.localeCompare(b.name));
                 markDirty('employees', 'planning');
             });
-            trackedSnapshot('absences', absencesCol, snapshot => {
+            backgroundSnapshot('absences', absencesCol, snapshot => {
                 allAbsences = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             });
-            trackedSnapshot('salaryAdvances', salaryAdvancesCol, snapshot => {
+            backgroundSnapshot('salaryAdvances', salaryAdvancesCol, snapshot => {
                 allSalaryAdvances = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 markDirty('employees');
                 const modal = document.getElementById('advances-modal');
                 const employeeId = document.getElementById('advance-employee-id')?.value;
                 if (employeeId && modal?.classList.contains('flex')) renderAdvancesForEmployee(employeeId);
             });
-            trackedSnapshot('salaryPayments', salaryPaymentsCol, snapshot => {
+            backgroundSnapshot('salaryPayments', salaryPaymentsCol, snapshot => {
                 allSalaryPayments = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 allSalaryPayments.sort((a, b) => (toDate(b.paymentDate)?.getTime() || 0) - (toDate(a.paymentDate)?.getTime() || 0));
                 markDirty('salaryPayments');
@@ -3871,27 +3925,27 @@ let allDailyPayments = [];
                 scheduleTpeCommissionSync();
                 markDirty('dailyPayments');
             });
-            trackedSnapshot('b2bClients', b2bClientsCol, snapshot => {
+            backgroundSnapshot('b2bClients', b2bClientsCol, snapshot => {
                 allB2bClients = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 allB2bClients.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr'));
                 if (!snapshot.metadata?.fromCache) window.__scheduleB2bClientSeed?.();
                 markDirty('b2b');
             });
-            trackedSnapshot('b2bOrders', b2bOrdersCol, snapshot => {
+            backgroundSnapshot('b2bOrders', b2bOrdersCol, snapshot => {
                 allB2bOrders = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 allB2bOrders.sort((a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
                 if (!snapshot.metadata?.fromCache) window.__scheduleBrewBrothersOrderSeed?.();
                 markDirty('b2b', 'kpis');
             });
-            trackedSnapshot('b2bTransports', b2bTransportsCol, snapshot => {
+            backgroundSnapshot('b2bTransports', b2bTransportsCol, snapshot => {
                 allB2bTransports = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 markDirty('b2b');
             });
-            trackedSnapshot('b2bOrderHistory', query(b2bOrderHistoryCol, orderBy('createdAt', 'desc'), limit(400)), snapshot => {
+            backgroundSnapshot('b2bOrderHistory', query(b2bOrderHistoryCol, orderBy('createdAt', 'desc'), limit(400)), snapshot => {
                 allB2bOrderHistory = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 markDirty('b2b');
             });
-            trackedSnapshot('checklistSubmissions', checklistSubmissionsCol, snapshot => {
+            backgroundSnapshot('checklistSubmissions', checklistSubmissionsCol, snapshot => {
                 const nextSubmissions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 const nextKey = nextSubmissions.map(s => s.id).join('|');
                 if (nextKey === tasklistSubmissionsKey && nextSubmissions.length === allChecklistSubmissions.length) return;
@@ -3905,7 +3959,7 @@ let allDailyPayments = [];
                 rebuildTodayChecklistCache();
                 scheduleTasklistDataSync();
             });
-            trackedSnapshot('inventorySubmissions', inventorySubmissionsCol, snapshot => {
+            backgroundSnapshot('inventorySubmissions', inventorySubmissionsCol, snapshot => {
                 const nextSubmissions = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 const nextKey = nextSubmissions.map(s => {
                     const items = s.items || [];
@@ -3921,31 +3975,37 @@ let allDailyPayments = [];
                 });
                 markDirty('ingredients', 'inventaire');
             });
-            trackedSnapshot('dailyInventory', dailyInventoryCol, snapshot => {
+            backgroundSnapshot('dailyInventory', dailyInventoryCol, snapshot => {
                 allDailyInventory = snapshot.docs.map(entry => ({ id: entry.id, ...entry.data() }));
                 allDailyInventory.sort((a, b) => (b.date || b.id || '').localeCompare(a.date || a.id || ''));
                 markDirty('inventaire');
                 pruneOldDailyInventory();
             }, (error) => console.error('Inventaire quotidien:', error));
-            trackedSnapshot('marketingOps', marketingOpsCol, snapshot => {
+            backgroundSnapshot('marketingOps', marketingOpsCol, snapshot => {
                 allMarketingOps = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 allMarketingOps.sort((a, b) => marketingSortKey(b).localeCompare(marketingSortKey(a)));
-                try {
-                    renderMarketing();
-                } catch (error) {
-                    console.error(error);
+                if (document.getElementById('marketing-content')?.classList.contains('active')) {
+                    try {
+                        renderMarketing();
+                    } catch (error) {
+                        console.error(error);
+                    }
+                } else {
+                    markDirty('marketing');
                 }
                 markDirty('kpis');
             });
-            trackedSnapshot('planningWeeks', planningWeeksCol, snapshot => {
+            backgroundSnapshot('planningWeeks', planningWeeksCol, snapshot => {
                 const next = {};
                 snapshot.docs.forEach((entry) => { next[entry.id] = entry.data(); });
                 planningByWeek = next;
-                if (!planningDirty) {
+                if (!planningDirty && document.getElementById('planning-content')?.classList.contains('active')) {
                     try { renderPlanning(); } catch (error) { console.error(error); }
+                } else if (!planningDirty) {
+                    markDirty('planning');
                 }
             });
-            trackedSnapshot('checklistConfig', checklistConfigRef, snapshot => {
+            backgroundSnapshot('checklistConfig', checklistConfigRef, snapshot => {
                 if (!snapshot.exists()) return;
                 const opening = snapshot.data().opening || [];
                 const closing = snapshot.data().closing || [];
@@ -3958,7 +4018,7 @@ let allDailyPayments = [];
                 if (itemsContainer) itemsContainer.dataset.domKey = '';
                 scheduleTasklistDataSync();
             });
-            trackedSnapshot('googleReviews', googleReviewsRef, snapshot => {
+            backgroundSnapshot('googleReviews', googleReviewsRef, snapshot => {
                 if (!snapshot.exists()) return;
                 const data = snapshot.data() || {};
                 googleReviewsState.snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
@@ -3969,13 +4029,12 @@ let allDailyPayments = [];
                 renderGoogleReviewsKpi();
             });
             if (aiAnalysisLatestRef) {
-                trackedSnapshot('aiAnalysis', aiAnalysisLatestRef, snapshot => {
+                backgroundSnapshot('aiAnalysis', aiAnalysisLatestRef, snapshot => {
                     if (!snapshot.exists()) return;
                     applyStoredAiAnalysis(snapshot.data());
                 });
             }
             listenToActivityLogs();
-            pruneOldActivityLogs();
         }
 
         const debounce = (fn, delayMs) => {
@@ -3999,7 +4058,8 @@ let allDailyPayments = [];
             inventories: { page: 1, size: 50 },
             logs: { page: 1, size: 50 },
             b2bOrders: { page: 1, size: 50 },
-            b2bHistory: { page: 1, size: 50 }
+            b2bHistory: { page: 1, size: 50 },
+            glovoContacts: { page: 1, size: 50 }
         };
         const listPaginationRerenders = {};
 
@@ -4389,7 +4449,7 @@ let allDailyPayments = [];
         const listenToActivityLogs = () => {
             if (activityLogsListenerStarted || !activityLogsCol || !canRead('logs')) return;
             activityLogsListenerStarted = true;
-            trackedSnapshot('logs', query(activityLogsCol, orderBy('createdAt', 'desc'), limit(400)), (snapshot) => {
+            backgroundSnapshot('logs', query(activityLogsCol, orderBy('createdAt', 'desc'), limit(400)), (snapshot) => {
                 allActivityLogs = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
                 markDirty('logs', 'purchaseOrders');
             }, (error) => console.error('Logs illisibles', error));
@@ -6559,12 +6619,14 @@ let allDailyPayments = [];
             const hint = document.getElementById('glovo-contacts-hint');
             if (!body) return;
             const rows = getGlovoDisplayOrders();
+            const page = getPaginatedSlice('glovoContacts', rows);
+            mountPaginationBar('glovo-contacts-panel', 'glovoContacts', page, renderGlovoContacts);
             if (!rows.length) {
                 body.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-gray-500">Aucun contact récupéré pour le moment.</td></tr>';
                 if (hint && !hint.textContent) hint.textContent = '';
                 return;
             }
-            body.innerHTML = rows.map((order) => {
+            body.innerHTML = page.items.map((order) => {
                 const phone = order.phone || '';
                 const phoneDigits = phone.replace(/[^\d+]/g, '');
                 const phoneCell = phone
