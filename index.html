@@ -732,7 +732,8 @@
         .module-read-only .inventaire-item-input { pointer-events: none; opacity: 0.7; }
         .module-read-only form:not([data-readonly-allowed="true"]) { display: none !important; }
         .module-read-only .planning-write,
-        .module-read-only .planning-remove { display: none !important; }
+        .module-read-only .planning-remove,
+        .module-read-only .purchases-write { display: none !important; }
         .planning-legend { display: flex; flex-wrap: wrap; gap: 0.7rem 1rem; }
         .planning-legend span { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 700; color: #374151; }
         .planning-swatch { width: 0.85rem; height: 0.85rem; border-radius: 0.2rem; }
@@ -1396,6 +1397,21 @@
                             </div>
                         </div>
                         
+                        <div id="purchase-orders-selection-bar" class="purchases-write bg-white p-3 rounded-lg shadow-sm mb-3 flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-3">
+                                <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-700 cursor-pointer">
+                                    <input type="checkbox" id="select-page-unpaid-po" class="h-5 w-5 text-gray-800 rounded cursor-pointer border-gray-300 focus:ring-gray-800">
+                                    Cette page
+                                </label>
+                                <button type="button" id="select-all-unpaid-po" class="text-sm font-medium text-gray-700 underline">Toutes les non payées</button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-3">
+                                <span id="purchase-orders-selection-summary" class="text-sm text-gray-600">Aucune commande sélectionnée</span>
+                                <button type="button" id="pay-selected-po-btn" class="btn-secondary bg-green-100 hover:bg-green-200 text-green-800 text-sm py-1.5 px-3 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                                    <i class="fas fa-check mr-1"></i> Marquer payé (<span id="selected-po-count">0</span>)
+                                </button>
+                            </div>
+                        </div>
                         <div id="purchase-orders-list" class="space-y-3">
                             <div id="purchase-orders-placeholder" class="text-center py-10 text-gray-500 bg-white rounded-lg">
                                 <p>Aucune commande fournisseur.</p>
@@ -11482,6 +11498,7 @@ const operatingCharges = fin.lines.operating;
 let lastRenderedOrderHistory = [];
 let lastRenderedPurchaseOrders = [];
 let lastRenderedCharges = [];
+const selectedPurchaseOrderIds = new Set();
 
 const renderOrderHistory = (history) => { 
             const container = document.getElementById('order-history-list'); 
@@ -11749,10 +11766,94 @@ const renderOrderHistory = (history) => {
         };
         document.getElementById('close-po-history')?.addEventListener('click', () => closeModal('po-history-modal'));
 
+        const unpaidPurchaseOrders = (orders) => (orders || []).filter(po => po.paymentStatus !== 'paid');
+
+        const prunePurchaseOrderSelection = () => {
+            const unpaidIds = new Set(unpaidPurchaseOrders(lastRenderedPurchaseOrders).map(po => po.id));
+            [...selectedPurchaseOrderIds].forEach(id => {
+                if (!unpaidIds.has(id)) selectedPurchaseOrderIds.delete(id);
+            });
+        };
+
+        const selectedUnpaidPurchaseOrders = () => unpaidPurchaseOrders(lastRenderedPurchaseOrders)
+            .filter(po => selectedPurchaseOrderIds.has(po.id));
+
+        const updatePurchaseOrderSelectionBar = (pageItems = []) => {
+            const bar = document.getElementById('purchase-orders-selection-bar');
+            const pageBox = document.getElementById('select-page-unpaid-po');
+            const selectAllBtn = document.getElementById('select-all-unpaid-po');
+            const summary = document.getElementById('purchase-orders-selection-summary');
+            const payBtn = document.getElementById('pay-selected-po-btn');
+            const countSpan = document.getElementById('selected-po-count');
+            const filteredUnpaid = unpaidPurchaseOrders(lastRenderedPurchaseOrders);
+            const pageUnpaid = unpaidPurchaseOrders(pageItems);
+            const selected = selectedUnpaidPurchaseOrders();
+            const selectedTotal = selected.reduce((sum, po) => sum + (Number(po.totalCost) || 0), 0);
+            if (bar) bar.classList.toggle('hidden', filteredUnpaid.length === 0);
+            if (pageBox) {
+                const selectedOnPage = pageUnpaid.filter(po => selectedPurchaseOrderIds.has(po.id)).length;
+                pageBox.disabled = pageUnpaid.length === 0;
+                pageBox.checked = pageUnpaid.length > 0 && selectedOnPage === pageUnpaid.length;
+                pageBox.indeterminate = selectedOnPage > 0 && selectedOnPage < pageUnpaid.length;
+            }
+            if (selectAllBtn) {
+                selectAllBtn.disabled = filteredUnpaid.length === 0;
+                selectAllBtn.textContent = filteredUnpaid.length
+                    ? `Toutes les non payées (${filteredUnpaid.length})`
+                    : 'Toutes les non payées';
+            }
+            if (countSpan) countSpan.textContent = String(selected.length);
+            if (summary) {
+                summary.textContent = selected.length
+                    ? `${selected.length} sélectionnée${selected.length > 1 ? 's' : ''} · ${selectedTotal.toFixed(2)} Mad`
+                    : 'Aucune commande sélectionnée';
+            }
+            if (payBtn) payBtn.disabled = selected.length === 0;
+        };
+
+        const markPurchaseOrdersPaid = async (orderIds) => {
+            const uniqueIds = [...new Set(orderIds)].filter(Boolean);
+            const orders = uniqueIds
+                .map(id => allPurchaseOrders.find(po => po.id === id))
+                .filter(po => po && po.paymentStatus !== 'paid');
+            if (!orders.length) return 0;
+            const paidAt = { seconds: Math.floor(Date.now() / 1000) };
+            for (let start = 0; start < orders.length; start += 400) {
+                const chunk = orders.slice(start, start + 400);
+                const batch = writeBatch(db);
+                const payEntries = new Map();
+                chunk.forEach(po => {
+                    const payEntry = purchaseOrderHistoryEntry('Paiement', ['Marquée payée']);
+                    payEntries.set(po.id, payEntry);
+                    batch.update(doc(purchaseOrdersCol, po.id), {
+                        paymentStatus: 'paid',
+                        paidAt: serverTimestamp(),
+                        editHistory: arrayUnion(payEntry)
+                    });
+                });
+                await batch.commit();
+                chunk.forEach(po => {
+                    const payEntry = payEntries.get(po.id);
+                    localUpsert(allPurchaseOrders, {
+                        id: po.id,
+                        paymentStatus: 'paid',
+                        paidAt,
+                        editHistory: [...(po.editHistory || []), payEntry]
+                    }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                    selectedPurchaseOrderIds.delete(po.id);
+                    const supplierName = allSuppliers.find(s => s.id === po.supplierId)?.name || '';
+                    logActivity('Achats', 'Paiement', `Commande ${po.orderNumber || ''} ${supplierName} · ${Number(po.totalCost || 0).toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
+                });
+            }
+            refreshVisibleUiNow();
+            return orders.length;
+        };
+
         const renderPurchaseOrders = (purchaseOrders) => { 
             const container = document.getElementById('purchase-orders-list'); 
             const placeholder = document.getElementById('purchase-orders-placeholder');
             lastRenderedPurchaseOrders = Array.isArray(purchaseOrders) ? purchaseOrders : [];
+            prunePurchaseOrderSelection();
             updatePurchaseOrderExportButton(lastRenderedPurchaseOrders.length);
             container.innerHTML = '';
             const page = getPaginatedSlice('purchases', lastRenderedPurchaseOrders);
@@ -11760,6 +11861,7 @@ const renderOrderHistory = (history) => {
                 container.innerHTML = ''; 
                 container.appendChild(placeholder);
                 mountPaginationBar('purchase-orders-list', 'purchases', page, () => renderPurchaseOrders(lastRenderedPurchaseOrders));
+                updatePurchaseOrderSelectionBar([]);
             } else { 
                 page.items.forEach(po => { 
                     const supplier = allSuppliers.find(s => s.id === po.supplierId); 
@@ -11800,8 +11902,15 @@ const renderOrderHistory = (history) => {
                     const paymentTag = `<span class="text-xs font-bold py-1 px-2 rounded-full ${isPaid ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">${isPaid ? 'Payé' : 'Non Payé'}</span>`;
                     // *** END NEW ***
 
-                    div.innerHTML = `<div class="p-3">
-                        <div class="flex justify-between items-start">
+                    const selectHtml = !isPaid
+                        ? `<label class="purchases-write flex items-start pt-1 pr-3 mr-1 border-r border-gray-100 cursor-pointer" title="Sélectionner cette commande">
+                                <input type="checkbox" class="po-select-checkbox h-5 w-5 text-gray-800 rounded cursor-pointer border-gray-300 focus:ring-gray-800" value="${po.id}" ${selectedPurchaseOrderIds.has(po.id) ? 'checked' : ''}>
+                           </label>`
+                        : '';
+
+                    div.innerHTML = `<div class="p-3 flex gap-2">
+                        ${selectHtml}
+                        <div class="flex-grow flex justify-between items-start gap-3">
                             <div>
                                 <p class="font-semibold text-gray-800">${supplier ? supplier.name : 'Fournisseur inconnu'}</p>
                                 ${po.orderNumber ? `<p class="text-xs text-gray-700 font-mono mt-0.5">Facture N° ${po.orderNumber}</p>` : ''}
@@ -11824,6 +11933,7 @@ const renderOrderHistory = (history) => {
                     container.appendChild(div); 
                 });
                 mountPaginationBar('purchase-orders-list', 'purchases', page, () => renderPurchaseOrders(lastRenderedPurchaseOrders));
+                updatePurchaseOrderSelectionBar(page.items);
             } 
         };
         const renderLossHistory = () => {
@@ -17359,27 +17469,60 @@ document.getElementById('charges-list').addEventListener('click', async (e) => {
                  document.getElementById('po-invoice-file').value = ''; // Clear potential old invoice
                  openModal('purchase-order-modal');
             } else if (target.classList.contains('pay-po-btn')) {
-                // *** NEW: Logic to mark as paid ***
                 if (confirm("Voulez-vous marquer cette commande comme 'Payé' ?")) {
                     try {
-                        const payEntry = purchaseOrderHistoryEntry('Paiement', ['Marquée payée']);
-                        await updateDoc(doc(purchaseOrdersCol, poId), { 
-                            paymentStatus: 'paid',
-                            paidAt: serverTimestamp(),
-                            editHistory: arrayUnion(payEntry)
-                        });
-                        const paidOrder = allPurchaseOrders.find(po => po.id === poId);
-                        localUpsert(allPurchaseOrders, { id: poId, paymentStatus: 'paid', paidAt: { seconds: Math.floor(Date.now() / 1000) }, editHistory: [...(paidOrder?.editHistory || []), payEntry] }, (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-                        refreshVisibleUiNow();
-                        const paidSupplier = allSuppliers.find(s => s.id === paidOrder?.supplierId)?.name || '';
-                        logActivity('Achats', 'Paiement', `Commande ${paidOrder?.orderNumber || ''} ${paidSupplier} · ${Number(paidOrder?.totalCost || 0).toFixed(2)} Mad`.replace(/\s+/g, ' ').trim());
-                        showToast('Commande marquée comme payée !');
+                        const paidCount = await markPurchaseOrdersPaid([poId]);
+                        if (paidCount) showToast('Commande marquée comme payée !');
                     } catch (error) {
                         console.error("Erreur lors de la mise à jour du paiement:", error);
                         showToast('Erreur lors de la mise à jour.');
                     }
                 }
-                // *** END NEW ***
+            }
+        });
+
+        document.getElementById('purchase-orders-list').addEventListener('change', (event) => {
+            const checkbox = event.target.closest('.po-select-checkbox');
+            if (!checkbox) return;
+            if (checkbox.checked) selectedPurchaseOrderIds.add(checkbox.value);
+            else selectedPurchaseOrderIds.delete(checkbox.value);
+            const page = getPaginatedSlice('purchases', lastRenderedPurchaseOrders);
+            updatePurchaseOrderSelectionBar(page.items);
+        });
+
+        document.getElementById('select-page-unpaid-po').addEventListener('change', (event) => {
+            const page = getPaginatedSlice('purchases', lastRenderedPurchaseOrders);
+            unpaidPurchaseOrders(page.items).forEach(po => {
+                if (event.target.checked) selectedPurchaseOrderIds.add(po.id);
+                else selectedPurchaseOrderIds.delete(po.id);
+            });
+            renderPurchaseOrders(lastRenderedPurchaseOrders);
+        });
+
+        document.getElementById('select-all-unpaid-po').addEventListener('click', () => {
+            unpaidPurchaseOrders(lastRenderedPurchaseOrders).forEach(po => selectedPurchaseOrderIds.add(po.id));
+            renderPurchaseOrders(lastRenderedPurchaseOrders);
+        });
+
+        document.getElementById('pay-selected-po-btn').addEventListener('click', async () => {
+            if (!canWrite('purchases')) {
+                showToast('Permission refusée (lecture seule).');
+                return;
+            }
+            const selected = selectedUnpaidPurchaseOrders();
+            if (!selected.length) return;
+            const total = selected.reduce((sum, po) => sum + (Number(po.totalCost) || 0), 0);
+            const label = selected.length > 1 ? 'ces commandes' : 'cette commande';
+            if (!confirm(`Marquer ${label} comme payée${selected.length > 1 ? 's' : ''} ?\n\n${selected.length} commande${selected.length > 1 ? 's' : ''} · ${total.toFixed(2)} Mad`)) return;
+            const button = document.getElementById('pay-selected-po-btn');
+            button.disabled = true;
+            try {
+                const paidCount = await markPurchaseOrdersPaid(selected.map(po => po.id));
+                showToast(paidCount > 1 ? `${paidCount} commandes marquées comme payées.` : 'Commande marquée comme payée !');
+            } catch (error) {
+                console.error('Erreur lors du paiement groupé:', error);
+                showToast('Erreur lors de la mise à jour.');
+                updatePurchaseOrderSelectionBar(getPaginatedSlice('purchases', lastRenderedPurchaseOrders).items);
             }
         });
 
