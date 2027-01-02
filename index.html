@@ -766,6 +766,28 @@
         .planning-global-day.active .planning-person { background: #fff; }
         .planning-global .planning-track, .planning-global .planning-person { min-height: 1.7rem; height: 1.7rem; }
         .planning-global .planning-hours { height: 1.2rem; }
+        @media (max-width: 767px) {
+            .planning-global .planning-scale { min-width: 0; }
+            .planning-global .planning-sheet { grid-template-columns: 4.4rem minmax(0, 1fr); }
+            .planning-global .planning-tick { font-size: 0.58rem; }
+        }
+        .planning-entry { display: flex; flex-direction: column; gap: 0.75rem; }
+        .planning-card { border: 1px solid #e5e7eb; border-radius: 1rem; padding: 0.85rem; background: #fff; }
+        .planning-card h4 { font-size: 1rem; font-weight: 800; color: #111827; }
+        .planning-role-picks, .planning-presets { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.55rem; }
+        .planning-role-pick, .planning-presets button { border: 1px solid #e5e7eb; background: #fff; border-radius: 999px; padding: 0.45rem 0.75rem; min-height: 2.5rem; font-size: 0.8rem; font-weight: 700; color: #374151; }
+        .planning-role-pick.active { color: #fff; border-color: transparent; }
+        .module-read-only .planning-role-pick { pointer-events: none; }
+        .planning-shift-role-label { display: none; }
+        .module-read-only .planning-shift-role-label { display: block; }
+        .planning-shift-row { display: grid; grid-template-columns: 1fr; gap: 0.45rem; padding: 0.55rem 0; border-top: 1px solid #f3f4f6; }
+        .planning-shift-row select, .planning-time-row select { min-height: 2.6rem; width: 100%; border: 1px solid #d1d5db; border-radius: 0.6rem; padding: 0.35rem 0.5rem; background: #fff; }
+        .planning-time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.55rem; }
+        .planning-card-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem; }
+        .planning-card-actions button { min-height: 2.6rem; border: 0; border-radius: 0.7rem; padding: 0.45rem 0.9rem; font-weight: 800; }
+        .planning-card-actions .btn-primary, .planning-card [data-planning-save] { width: 100%; background: #111827; color: #fff; }
+        .planning-card-actions .btn-secondary { background: #e5e7eb; color: #111827; }
+        #planning-copy { min-height: 2.6rem; }
         @media (min-width: 768px) {
             .planning-sheet { grid-template-columns: 11rem minmax(0, 1fr); }
             .planning-scale { min-width: 980px; }
@@ -2362,7 +2384,7 @@
     <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
         <div>
             <h2 class="text-2xl font-semibold text-gray-800">Planning</h2>
-            <p class="text-sm text-gray-500">Glisse pour tracer un créneau. Touche une barre pour changer son métier. Touche le nom pour choisir le métier du prochain créneau.</p>
+            <p class="text-sm text-gray-500">Choisis le jour, puis indique pour chacun le poste et les horaires. La semaine reste visible en dessous.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <button id="planning-prev" type="button" class="btn-secondary px-3" aria-label="Semaine précédente"><i class="fas fa-chevron-left"></i></button>
@@ -3164,6 +3186,8 @@ let allDailyPayments = [];
         let planningSaveTimer = null;
         let planningDirty = false;
         let planningRenderQueued = false;
+        let planningDraft = {};
+        let planningEditing = null;
         let glovoPollTimer = null;
         let glovoFetchInFlight = false;
         let glovoLastContacts = [];
@@ -4664,6 +4688,72 @@ let allDailyPayments = [];
 
         };
 
+        const planningDraftKey = (date, employeeId) => `${date}|${employeeId}`;
+
+        const planningTimeOptions = (bounds, selected) => {
+            const options = [];
+            for (let hour = bounds.start; hour <= bounds.end + 0.001; hour += 0.5) {
+                const value = Math.round(hour * 2) / 2;
+                options.push(`<option value="${value}" ${Number(selected) === value ? 'selected' : ''}>${planningHourLabel(value)}</option>`);
+            }
+            return options.join('');
+        };
+
+        const planningEntryHtml = (date) => {
+            const people = planningActiveEmployees();
+            if (!people.length) return '<p class="text-sm text-gray-500">Aucun salarié actif. Ajoute-les dans RH.</p>';
+            const bounds = planningWindow(date);
+            const shifts = Array.isArray(planningShifts()[date]) ? planningShifts()[date] : [];
+            return `<div class="planning-entry">${people.map((employee) => {
+                const roleId = planningRoleOf(employee.id);
+                const mine = shifts.filter((shift) => shift.employeeId === employee.id).sort((a, b) => Number(a.start) - Number(b.start));
+                const editing = planningEditing && planningEditing.date === date && planningEditing.employeeId === employee.id;
+                const draft = planningDraft[planningDraftKey(date, employee.id)] || {};
+                const startValue = draft.start ?? (editing ? planningEditing.start : bounds.service);
+                const endValue = draft.end ?? (editing ? planningEditing.end : bounds.close);
+                const roleButtons = PLANNING_ROLES.map((role) => `<button type="button" class="planning-role-pick ${role.id === roleId ? 'active' : ''}" data-planning-set-role="${planningEscape(employee.id)}" data-role="${role.id}" style="${role.id === roleId ? `background:${role.color}` : ''}">${role.label}</button>`).join('');
+                const rows = mine.length ? mine.map((shift) => {
+                    const shiftRole = shift.role || roleId;
+                    const roleOptions = PLANNING_ROLES.map((role) => `<option value="${role.id}" ${role.id === shiftRole ? 'selected' : ''}>${role.label}</option>`).join('');
+                    return `<div class="planning-shift-row">
+                        <div>
+                            <p class="font-semibold text-gray-900">${planningHourLabel(Number(shift.start))} – ${planningHourLabel(Number(shift.end))}</p>
+                            <p class="planning-shift-role-label text-sm text-gray-600">${planningRoleMeta(shiftRole).label}</p>
+                            <select class="planning-write mt-1" data-planning-shift-role="${planningEscape(employee.id)}" data-start="${shift.start}" aria-label="Poste">${roleOptions}</select>
+                        </div>
+                        <div class="planning-card-actions planning-write">
+                            <button type="button" class="btn-secondary planning-write text-sm" data-planning-edit="${planningEscape(employee.id)}" data-start="${shift.start}" data-end="${shift.end}">Modifier</button>
+                            <button type="button" class="btn-secondary planning-write text-sm" data-planning-delete="${planningEscape(employee.id)}" data-start="${shift.start}">Retirer</button>
+                        </div>
+                    </div>`;
+                }).join('') : '<p class="text-sm text-gray-500 mt-2">Pas encore d’horaire ce jour.</p>';
+                return `<article class="planning-card" data-planning-card="${planningEscape(employee.id)}">
+                    <h4>${planningEscape(employee.name)}</h4>
+                    <div class="planning-role-picks">${roleButtons}</div>
+                    ${rows}
+                    <div class="planning-write">
+                        <div class="planning-presets">
+                            <button type="button" data-planning-preset="midi" data-employee="${planningEscape(employee.id)}">Midi</button>
+                            <button type="button" data-planning-preset="soir" data-employee="${planningEscape(employee.id)}">Soir</button>
+                            <button type="button" data-planning-preset="journee" data-employee="${planningEscape(employee.id)}">Journée</button>
+                        </div>
+                        <div class="planning-time-row">
+                            <label class="text-xs font-semibold text-gray-600">Début
+                                <select data-planning-start="${planningEscape(employee.id)}">${planningTimeOptions(bounds, startValue)}</select>
+                            </label>
+                            <label class="text-xs font-semibold text-gray-600">Fin
+                                <select data-planning-end="${planningEscape(employee.id)}">${planningTimeOptions(bounds, endValue)}</select>
+                            </label>
+                        </div>
+                        <div class="planning-card-actions">
+                            <button type="button" class="btn-primary" data-planning-save="${planningEscape(employee.id)}">${editing ? 'Enregistrer' : 'Ajouter'}</button>
+                            ${editing ? `<button type="button" class="btn-secondary" data-planning-cancel="${planningEscape(employee.id)}">Annuler</button>` : ''}
+                        </div>
+                    </div>
+                </article>`;
+            }).join('')}</div>`;
+        };
+
         const renderPlanning = () => {
 
             if (planningDrag) {
@@ -4726,7 +4816,7 @@ let allDailyPayments = [];
 
             const board = document.getElementById('planning-board');
 
-            if (board) board.innerHTML = planningSheetHtml(selected.date, false);
+            if (board) board.innerHTML = planningEntryHtml(selected.date);
 
             const overview = document.getElementById('planning-overview');
 
@@ -4837,6 +4927,8 @@ let allDailyPayments = [];
             planningWeekStart = planningAddDays(planningWeekStart, days);
 
             planningSelectedDate = '';
+
+            planningEditing = null;
 
             const status = document.getElementById('planning-status');
 
@@ -5164,6 +5256,33 @@ let allDailyPayments = [];
 
             document.addEventListener('pointercancel', planningPointerEnd);
 
+            root.addEventListener('change', (event) => {
+                const startSelect = event.target.closest('[data-planning-start]');
+                const endSelect = event.target.closest('[data-planning-end]');
+                const roleSelect = event.target.closest('[data-planning-shift-role]');
+                if (startSelect || endSelect) {
+                    const employeeId = (startSelect || endSelect).dataset.planningStart || (startSelect || endSelect).dataset.planningEnd;
+                    const card = event.target.closest('[data-planning-card]');
+                    if (!card || !planningSelectedDate) return;
+                    planningDraft[planningDraftKey(planningSelectedDate, employeeId)] = {
+                        start: Number(card.querySelector('[data-planning-start]')?.value),
+                        end: Number(card.querySelector('[data-planning-end]')?.value)
+                    };
+                    return;
+                }
+                if (!roleSelect || !canWrite('planning') || !planningSelectedDate) return;
+                const shifts = JSON.parse(JSON.stringify(planningShifts()));
+                const list = shifts[planningSelectedDate] || [];
+                const current = list.find((shift) => shift.employeeId === roleSelect.dataset.planningShiftRole && Number(shift.start) === Number(roleSelect.dataset.start));
+                if (!current) return;
+                current.role = roleSelect.value;
+                if (planningEditing && planningEditing.employeeId === roleSelect.dataset.planningShiftRole && Number(planningEditing.start) === Number(roleSelect.dataset.start)) {
+                    planningEditing.role = roleSelect.value;
+                }
+                shifts[planningSelectedDate] = list;
+                planningCommit({ shifts });
+            });
+
             root.addEventListener('click', (event) => {
 
                 const select = event.target.closest('[data-planning-select]');
@@ -5171,6 +5290,8 @@ let allDailyPayments = [];
                 if (select) {
 
                     planningSelectedDate = select.dataset.planningSelect;
+
+                    planningEditing = null;
 
                     renderPlanning();
 
@@ -5218,6 +5339,104 @@ let allDailyPayments = [];
 
                     return;
 
+                }
+
+                const rolePick = event.target.closest('[data-planning-set-role]');
+                if (rolePick && canWrite('planning')) {
+                    const employeeId = rolePick.dataset.planningSetRole;
+                    const roles = { ...(planningByWeek[planningWeekStart]?.roles || {}) };
+                    planningActiveEmployees().forEach((employee) => {
+                        if (!roles[employee.id]) roles[employee.id] = planningRoleOf(employee.id);
+                    });
+                    roles[employeeId] = rolePick.dataset.role;
+                    if (planningEditing && planningEditing.employeeId === employeeId) planningEditing.role = rolePick.dataset.role;
+                    planningCommit({ roles });
+                    return;
+                }
+
+                const preset = event.target.closest('[data-planning-preset]');
+                if (preset && canWrite('planning') && planningSelectedDate) {
+                    const bounds = planningWindow(planningSelectedDate);
+                    const employeeId = preset.dataset.employee;
+                    let start = bounds.service;
+                    let end = bounds.close;
+                    if (preset.dataset.planningPreset === 'midi') end = Math.min(16, bounds.close);
+                    if (preset.dataset.planningPreset === 'soir') start = Math.max(18, bounds.service);
+                    if (!(end - start >= 0.5)) {
+                        showToast('Ce créneau est trop court pour ce jour.');
+                        return;
+                    }
+                    const editingThis = planningEditing && planningEditing.date === planningSelectedDate && planningEditing.employeeId === employeeId;
+                    if (editingThis) {
+                        planningDraft[planningDraftKey(planningSelectedDate, employeeId)] = { start, end };
+                        renderPlanning();
+                        return;
+                    }
+                    const shifts = JSON.parse(JSON.stringify(planningShifts()));
+                    shifts[planningSelectedDate] = planningInsertShift(shifts[planningSelectedDate] || [], employeeId, start, end, planningRoleOf(employeeId));
+                    planningDraft[planningDraftKey(planningSelectedDate, employeeId)] = { start, end };
+                    planningCommit({ shifts });
+                    return;
+                }
+
+                const editButton = event.target.closest('[data-planning-edit]');
+                if (editButton && canWrite('planning') && planningSelectedDate) {
+                    const employeeId = editButton.dataset.planningEdit;
+                    const currentShift = (planningShifts()[planningSelectedDate] || []).find((shift) => shift.employeeId === employeeId && Number(shift.start) === Number(editButton.dataset.start));
+                    planningEditing = {
+                        date: planningSelectedDate,
+                        employeeId,
+                        start: Number(editButton.dataset.start),
+                        end: Number(editButton.dataset.end),
+                        role: currentShift?.role || planningRoleOf(employeeId)
+                    };
+                    planningDraft[planningDraftKey(planningSelectedDate, employeeId)] = {
+                        start: planningEditing.start,
+                        end: planningEditing.end
+                    };
+                    renderPlanning();
+                    return;
+                }
+
+                const cancelButton = event.target.closest('[data-planning-cancel]');
+                if (cancelButton) {
+                    delete planningDraft[planningDraftKey(planningSelectedDate, cancelButton.dataset.planningCancel)];
+                    planningEditing = null;
+                    renderPlanning();
+                    return;
+                }
+
+                const deleteButton = event.target.closest('[data-planning-delete]');
+                if (deleteButton && canWrite('planning') && planningSelectedDate) {
+                    const shifts = JSON.parse(JSON.stringify(planningShifts()));
+                    shifts[planningSelectedDate] = (shifts[planningSelectedDate] || []).filter((shift) => !(shift.employeeId === deleteButton.dataset.planningDelete && Number(shift.start) === Number(deleteButton.dataset.start)));
+                    if (planningEditing && planningEditing.employeeId === deleteButton.dataset.planningDelete && Number(planningEditing.start) === Number(deleteButton.dataset.start)) planningEditing = null;
+                    planningCommit({ shifts });
+                    return;
+                }
+
+                const saveButton = event.target.closest('[data-planning-save]');
+                if (saveButton && canWrite('planning') && planningSelectedDate) {
+                    const employeeId = saveButton.dataset.planningSave;
+                    const card = saveButton.closest('[data-planning-card]');
+                    const start = Number(card?.querySelector('[data-planning-start]')?.value);
+                    const end = Number(card?.querySelector('[data-planning-end]')?.value);
+                    if (!(end - start >= 0.5)) {
+                        showToast('La fin doit être au moins 30 minutes après le début.');
+                        return;
+                    }
+                    const shifts = JSON.parse(JSON.stringify(planningShifts()));
+                    let list = shifts[planningSelectedDate] || [];
+                    let role = planningRoleOf(employeeId);
+                    if (planningEditing && planningEditing.date === planningSelectedDate && planningEditing.employeeId === employeeId) {
+                        role = planningEditing.role || role;
+                        list = list.filter((shift) => !(shift.employeeId === employeeId && Number(shift.start) === Number(planningEditing.start)));
+                    }
+                    shifts[planningSelectedDate] = planningInsertShift(list, employeeId, start, end, role);
+                    planningDraft[planningDraftKey(planningSelectedDate, employeeId)] = { start, end };
+                    planningEditing = null;
+                    planningCommit({ shifts });
+                    return;
                 }
 
                 const remove = event.target.closest('.planning-remove');
