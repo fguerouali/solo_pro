@@ -4059,7 +4059,7 @@ let allDailyPayments = [];
             logs: { page: 1, size: 50 },
             b2bOrders: { page: 1, size: 50 },
             b2bHistory: { page: 1, size: 50 },
-            glovoContacts: { page: 1, size: 50 }
+            glovoContacts: { page: 1, size: 20 }
         };
         const listPaginationRerenders = {};
 
@@ -4115,6 +4115,8 @@ let allDailyPayments = [];
             const sizeVal = meta.size === 'all' ? 'all' : String(meta.size);
             const canPrev = meta.size !== 'all' && meta.page > 1;
             const canNext = meta.size !== 'all' && meta.page < meta.totalPages;
+            const sizeChoices = key === 'glovoContacts' ? ['20', '50', 'all'] : ['50', '100', 'all'];
+            const sizeOptions = sizeChoices.map((value) => `<option value="${value}" ${sizeVal === value ? 'selected' : ''}>${value === 'all' ? 'Tout' : value}</option>`).join('');
             bar.innerHTML = `
                 <div class="list-pagination-info">
                     ${meta.from}–${meta.to} sur ${meta.total}
@@ -4123,9 +4125,7 @@ let allDailyPayments = [];
                 <div class="list-pagination-controls">
                     <label class="text-sm text-gray-600">Afficher
                         <select data-pagination-size="${key}" aria-label="Nombre d'éléments">
-                            <option value="50" ${sizeVal === '50' ? 'selected' : ''}>50</option>
-                            <option value="100" ${sizeVal === '100' ? 'selected' : ''}>100</option>
-                            <option value="all" ${sizeVal === 'all' ? 'selected' : ''}>Tout</option>
+                            ${sizeOptions}
                         </select>
                     </label>
                     <button type="button" class="list-pagination-btn" data-pagination-prev="${key}" ${canPrev ? '' : 'disabled'}>Préc.</button>
