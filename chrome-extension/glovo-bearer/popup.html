@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Jeton Glovo</title>
+    <style>
+        body { font-family: sans-serif; width: 320px; margin: 0; padding: 14px; color: #111827; }
+        h1 { font-size: 15px; margin: 0 0 8px; }
+        p { font-size: 12px; line-height: 1.4; margin: 0 0 8px; color: #4b5563; }
+        .status { font-weight: 700; color: #065f46; }
+        .status.wait { color: #92400e; }
+        code { display: block; font-size: 11px; background: #f3f4f6; padding: 6px; border-radius: 6px; word-break: break-all; }
+        button { margin-top: 10px; width: 100%; border: 0; border-radius: 8px; padding: 8px; background: #111827; color: white; cursor: pointer; }
+        button:disabled { background: #9ca3af; cursor: default; }
+    </style>
+</head>
+<body>
+    <h1>Jeton Glovo Partner</h1>
+    <p id="status" class="status wait">En attente d’une session sur portal.glovoapp.com</p>
+    <p id="meta"></p>
+    <code id="preview">Aucun jeton pour le moment.</code>
+    <button id="copy" type="button" disabled>Copier le jeton</button>
+    <script src="popup.js"></script>
+</body>
+</html>

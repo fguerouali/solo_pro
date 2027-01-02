@@ -1,0 +1,55 @@
+{
+    "manifest_version": 3,
+    "name": "Solo Pro — Jeton Glovo",
+    "version": "1.0.1",
+    "description": "Récupère automatiquement le jeton Bearer de la session Glovo Partner, le colle dans Solo Pro et l’enregistre dans ce navigateur.",
+    "permissions": ["storage", "webRequest"],
+    "host_permissions": [
+        "https://portal.glovoapp.com/*",
+        "https://*.restaurant-partners.com/*",
+        "https://solo-pro.onrender.com/*",
+        "https://solo-pro-frontend-test.onrender.com/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+    ],
+    "background": {
+        "service_worker": "background.js"
+    },
+    "action": {
+        "default_title": "Jeton Glovo",
+        "default_popup": "popup.html",
+        "default_icon": {
+            "16": "icons/icon16.png",
+            "48": "icons/icon48.png",
+            "128": "icons/icon128.png"
+        }
+    },
+    "icons": {
+        "16": "icons/icon16.png",
+        "48": "icons/icon48.png",
+        "128": "icons/icon128.png"
+    },
+    "content_scripts": [
+        {
+            "matches": ["https://portal.glovoapp.com/*"],
+            "js": ["portal-hook.js"],
+            "run_at": "document_start",
+            "world": "MAIN"
+        },
+        {
+            "matches": ["https://portal.glovoapp.com/*"],
+            "js": ["portal-bridge.js"],
+            "run_at": "document_start"
+        },
+        {
+            "matches": [
+                "https://solo-pro.onrender.com/*",
+                "https://solo-pro-frontend-test.onrender.com/*",
+                "http://127.0.0.1/*",
+                "http://localhost/*"
+            ],
+            "js": ["solo-pro.js"],
+            "run_at": "document_idle"
+        }
+    ]
+}
