@@ -7638,6 +7638,13 @@ let allDailyPayments = [];
             return ratio > 0 ? cost / ratio : cost;
         };
 
+        const roundCostMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+        // Coût d'une ligne de recette : quantité utile × coût utile (prix d'achat / rendement).
+        const recipeItemCost = (recipeItem, ingredient) => usableUnitCost(ingredient) * (Number(recipeItem?.quantity) || 0);
+
+        const displayedRecipeItemCost = (recipeItem, ingredient) => roundCostMoney(recipeItemCost(recipeItem, ingredient));
+
         const roundStockQty = (value) => Math.round((Number(value) || 0) * 10000) / 10000;
 
         const grossFromUsable = (ingredient, usableQty) => {
@@ -7667,9 +7674,10 @@ let allDailyPayments = [];
         const calculateProductCostWithMaps = (product, ingredientById) => {
             if (!product) return 0;
             if (product.recipe && product.recipe.length > 0) {
+                // Même arrondi que les lignes de la fiche, pour que le total égale leur somme.
                 return product.recipe.reduce((total, recipeItem) => {
                     const ingredient = ingredientById.get(recipeItem.id);
-                    return total + (usableUnitCost(ingredient) * recipeItem.quantity);
+                    return total + displayedRecipeItemCost(recipeItem, ingredient);
                 }, 0);
             }
             if (product.linkedIngredientId) {
@@ -7677,7 +7685,7 @@ let allDailyPayments = [];
                 // Coût = coût utile par unité × quantité consommée par produit vendu (ex. 80 g de jambon).
                 const linkedQty = Number(product.linkedIngredientQuantity);
                 const perProduct = Number.isFinite(linkedQty) && linkedQty > 0 ? linkedQty : 1;
-                return linkedIngredient ? usableUnitCost(linkedIngredient) * perProduct : 0;
+                return linkedIngredient ? roundCostMoney(usableUnitCost(linkedIngredient) * perProduct) : 0;
             }
             return 0;
         };
@@ -11187,13 +11195,13 @@ const operatingCharges = fin.lines.operating;
             if (hasRecipe) {
                 return currentRecipe.reduce((total, recipeItem) => {
                     const ingredient = allIngredients.find((item) => item.id === recipeItem.id);
-                    return total + (usableUnitCost(ingredient) * recipeItem.quantity);
+                    return total + displayedRecipeItemCost(recipeItem, ingredient);
                 }, 0);
             }
             const linked = allIngredients.find((item) => item.id === document.getElementById('linked-ingredient-select')?.value);
             const linkedQty = parseFloat(document.getElementById('linked-ingredient-quantity')?.value);
             const perProduct = Number.isFinite(linkedQty) && linkedQty > 0 ? linkedQty : 1;
-            return linked ? usableUnitCost(linked) * perProduct : 0;
+            return linked ? roundCostMoney(usableUnitCost(linked) * perProduct) : 0;
         };
 
         const refreshProductPricePreview = () => {
@@ -11220,7 +11228,7 @@ const operatingCharges = fin.lines.operating;
                 const items = group.kind === 'product' ? group.items : [group.item];
                 const itemCost = items.reduce((sum, r) => {
                     const ingredientDetails = allIngredients.find(ing => ing.id === r.id);
-                    return sum + (ingredientDetails && ingredientDetails.cost > 0 ? r.quantity * ingredientDetails.cost : 0);
+                    return sum + displayedRecipeItemCost(r, ingredientDetails);
                 }, 0);
                 const costHtml = itemCost > 0 ? `<span class="font-semibold text-gray-600">${itemCost.toFixed(2)} Mad</span>` : '';
                 const label = group.kind === 'product'
@@ -11232,9 +11240,14 @@ const operatingCharges = fin.lines.operating;
                         </li>`;
             }).join('');
 
+            const yieldHint = product.recipe.some((item) => {
+                const ingredient = allIngredients.find((ing) => ing.id === item.id);
+                return ingredientYieldPercent(ingredient) < 99.995;
+            }) ? '<p class="text-xs text-gray-400 mt-1">Coûts calculés au rendement utile.</p>' : '';
             contentHtml = `<div class="mt-2">
                                 <h4 class="font-semibold text-sm text-gray-600">Recette:</h4>
                                 <ul class="text-gray-500 text-sm space-y-1 mt-1">${recipeHtml}</ul>
+                                ${yieldHint}
                             </div>`;
 
         } else if (product.linkedIngredientId) {
@@ -12298,7 +12311,7 @@ const renderOrderHistory = (history) => {
         const updateRecipeCost = () => {
              const cost = currentRecipe.reduce((total, recipeItem) => {
                 const ingredient = allIngredients.find(ing => ing.id === recipeItem.id);
-                return total + (usableUnitCost(ingredient) * recipeItem.quantity);
+                return total + displayedRecipeItemCost(recipeItem, ingredient);
              }, 0);
             document.getElementById('current-recipe-cost').textContent = `${cost.toFixed(2)} Mad`;
             refreshProductPricePreview();
